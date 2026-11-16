@@ -38,8 +38,7 @@ public sealed partial class MainWindow : Window
             SystemBackdrop = new DesktopAcrylicBackdrop();
         }
 
-        // Proporción horizontal widescreen estilo Obsidian en Windows 11
-        ResizeWindow(width: 1280, height: 780);
+        ResizeWindow(width: 1260, height: 760);
     }
 
     private async Task InitializeViewModelAndWallpaperAsync()
@@ -72,6 +71,17 @@ public sealed partial class MainWindow : Window
         WindowId windowId = Win32Interop.GetWindowIdFromWindow(hWnd);
         AppWindow appWindow = AppWindow.GetFromWindowId(windowId);
         appWindow.Resize(new SizeInt32(width, height));
+    }
+
+    private async void OnLoginSubmitClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.LoginWithEmailPasswordAsync(LoginEmailBox.Text, LoginPasswordBox.Password);
+    }
+
+    private async void OnLogoutClick(object sender, RoutedEventArgs e)
+    {
+        LoginPasswordBox.Password = string.Empty;
+        await ViewModel.LogoutAndResetAsync();
     }
 
     private void OnSelectTodayClick(object sender, RoutedEventArgs e)
@@ -117,13 +127,13 @@ public sealed partial class MainWindow : Window
         if (!cell.IsEditable)
         {
             string summary = ViewModel.SelectedDayReadOnlySummary.Count == 0
-                ? "Sin actividades registradas en esta fecha."
+                ? "—"
                 : "• " + string.Join("\n• ", ViewModel.SelectedDayReadOnlySummary);
 
             var dialog = new ContentDialog
             {
                 XamlRoot = RootGrid.XamlRoot,
-                Title = $"Historial · {cell.Date:dd MMM yyyy} (Solo lectura)",
+                Title = cell.Date.ToString("dd MMM yyyy"),
                 Content = new TextBlock
                 {
                     Text = summary,
@@ -158,12 +168,12 @@ public sealed partial class MainWindow : Window
 
     private async void OnShowArchivedDialogClick(object sender, RoutedEventArgs e)
     {
-        var panel = new StackPanel { Spacing = 8, MinWidth = 420 };
+        var panel = new StackPanel { Spacing = 8, MinWidth = 380 };
         if (ViewModel.ArchivedActivities.Count == 0)
         {
             panel.Children.Add(new TextBlock
             {
-                Text = "No hay actividades archivadas en este momento.",
+                Text = "—",
                 Foreground = new SolidColorBrush(Colors.Gray)
             });
         }
@@ -181,7 +191,7 @@ public sealed partial class MainWindow : Window
                 {
                     await ViewModel.SetActivityArchivedStateAsync(item, isArchived: false);
                     btn.IsEnabled = false;
-                    btn.Content = "Reactivada";
+                    btn.Content = "✓";
                 };
 
                 Grid.SetColumn(txt, 0);
@@ -195,7 +205,7 @@ public sealed partial class MainWindow : Window
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
-            Title = "Actividades Archivadas (Historial intacto)",
+            Title = "Archivadas",
             Content = panel,
             CloseButtonText = "Cerrar",
             RequestedTheme = ElementTheme.Dark
@@ -207,14 +217,12 @@ public sealed partial class MainWindow : Window
     {
         var nameBox = new TextBox
         {
-            Header = "Nombre de la actividad",
-            PlaceholderText = "Ej. Salir a correr, Inglés, Rust...",
+            PlaceholderText = "Nombre",
             Text = existing?.Name ?? string.Empty
         };
 
         var categoryCombo = new ComboBox
         {
-            Header = "Categoría",
             HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = ViewModel.AllCategories.Where(c => !c.IsArchived).ToList(),
             DisplayMemberPath = "Name",
@@ -226,8 +234,8 @@ public sealed partial class MainWindow : Window
         newCatPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         newCatPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var newCatBox = new TextBox { PlaceholderText = "O crear nueva categoría..." };
-        var newCatBtn = new Button { Content = "Crear Categoría" };
+        var newCatBox = new TextBox { PlaceholderText = "Nueva categoría..." };
+        var newCatBtn = new Button { Content = "+" };
         Grid.SetColumn(newCatBox, 0);
         Grid.SetColumn(newCatBtn, 1);
         newCatPanel.Children.Add(newCatBox);
@@ -246,23 +254,23 @@ public sealed partial class MainWindow : Window
 
         var markdownBox = new TextBox
         {
-            Header = "Contenido / Rutina en Markdown (Opcional)",
+            PlaceholderText = "Markdown...",
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            Height = 190,
+            Height = 180,
             Text = existing?.MarkdownContent ?? string.Empty
         };
 
         var attachmentsList = existing?.Attachments.ToList() ?? [];
         var attachmentsStatus = new TextBlock
         {
-            Text = $"Adjuntos actuales: {attachmentsList.Count}",
-            FontSize = 12
+            Text = attachmentsList.Count > 0 ? $"{attachmentsList.Count} adjuntos" : "",
+            FontSize = 11
         };
 
         var uploadBtn = new Button
         {
-            Content = "Subir PDF / Imagen a Firebase Storage..."
+            Content = "Adjuntar archivo (Storage)..."
         };
 
         uploadBtn.Click += async (_, _) =>
@@ -281,11 +289,10 @@ public sealed partial class MainWindow : Window
             string? token = await ViewModel.AuthService.GetValidIdTokenAsync(ViewModel.DeviceSettings, ViewModel.CacheStore);
             if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(ViewModel.AuthService.CurrentUid))
             {
-                attachmentsStatus.Text = "Reconectando a Firebase Auth...";
                 return;
             }
 
-            attachmentsStatus.Text = "Subiendo archivo a Storage...";
+            attachmentsStatus.Text = "...";
             var (uploaded, error) = await ViewModel.StorageService.UploadAttachmentAsync(
                 FirebaseAuthRestService.DefaultStorageBucket,
                 ViewModel.AuthService.CurrentUid,
@@ -296,15 +303,15 @@ public sealed partial class MainWindow : Window
             if (uploaded is not null)
             {
                 attachmentsList.Add(uploaded);
-                attachmentsStatus.Text = $"Subido: {uploaded.Name} (Total: {attachmentsList.Count})";
+                attachmentsStatus.Text = uploaded.Name;
             }
             else
             {
-                attachmentsStatus.Text = error ?? "Error al subir adjunto.";
+                attachmentsStatus.Text = error ?? "Error";
             }
         };
 
-        var rootPanel = new StackPanel { Spacing = 12, MinWidth = 460 };
+        var rootPanel = new StackPanel { Spacing = 10, MinWidth = 420 };
         rootPanel.Children.Add(nameBox);
         rootPanel.Children.Add(categoryCombo);
         rootPanel.Children.Add(newCatPanel);
@@ -315,10 +322,10 @@ public sealed partial class MainWindow : Window
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
-            Title = existing is null ? "Nueva Actividad" : $"Editar: {existing.Name}",
+            Title = existing is null ? "Nueva" : existing.Name,
             Content = rootPanel,
             PrimaryButtonText = "Guardar",
-            SecondaryButtonText = existing is not null ? "Archivar (Soft Delete)" : string.Empty,
+            SecondaryButtonText = existing is not null ? "Archivar" : string.Empty,
             CloseButtonText = "Cancelar",
             DefaultButton = ContentDialogButton.Primary,
             RequestedTheme = ElementTheme.Dark
@@ -348,21 +355,11 @@ public sealed partial class MainWindow : Window
     {
         var pickWallpaperBtn = new Button
         {
-            Content = "Elegir Wallpaper Horizontal Local (PC · 0 ms)..."
-        };
-
-        var wallpaperLabel = new TextBlock
-        {
-            Text = string.IsNullOrEmpty(ViewModel.DeviceSettings.LocalWallpaperPath)
-                ? "Usando wallpaper oscuro predeterminado"
-                : ViewModel.DeviceSettings.LocalWallpaperPath,
-            FontSize = 11,
-            TextWrapping = TextWrapping.Wrap
+            Content = "Seleccionar imagen..."
         };
 
         var dimmingSlider = new Slider
         {
-            Header = "Oscurecimiento del Fondo (Dimming)",
             Minimum = 45,
             Maximum = 95,
             Value = ViewModel.DeviceSettings.WallpaperDimming * 100
@@ -381,31 +378,21 @@ public sealed partial class MainWindow : Window
             if (file is not null)
             {
                 ViewModel.DeviceSettings.LocalWallpaperPath = file.Path;
-                wallpaperLabel.Text = file.Path;
                 ApplyLocalWallpaper();
             }
         };
 
-        var syncInfo = new TextBlock
-        {
-            Text = $"Estado Cloud: {ViewModel.SyncStatusText}\nDetalle: {ViewModel.SyncDetailText}",
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap
-        };
-
-        var panel = new StackPanel { Spacing = 12, MinWidth = 420 };
+        var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
         panel.Children.Add(pickWallpaperBtn);
-        panel.Children.Add(wallpaperLabel);
         panel.Children.Add(dimmingSlider);
-        panel.Children.Add(syncInfo);
 
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
-            Title = "Fondo Wallpaper & Estado de Sincronización",
+            Title = "Wallpaper",
             Content = panel,
-            PrimaryButtonText = "Guardar",
-            CloseButtonText = "Cerrar",
+            PrimaryButtonText = "OK",
+            CloseButtonText = "Cancelar",
             DefaultButton = ContentDialogButton.Primary,
             RequestedTheme = ElementTheme.Dark
         };
@@ -415,7 +402,6 @@ public sealed partial class MainWindow : Window
             ViewModel.DeviceSettings.WallpaperDimming = dimmingSlider.Value / 100.0;
             ApplyLocalWallpaper();
             await ViewModel.CacheStore.SaveDeviceSettingsAsync(ViewModel.DeviceSettings);
-            await ViewModel.ForceCloudSyncAsync();
         }
     }
 }

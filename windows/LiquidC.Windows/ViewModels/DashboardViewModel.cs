@@ -15,7 +15,7 @@ public sealed class GridCellViewModel : ObservableObject
     private bool _isSelected;
 
     public DateOnly Date { get; init; }
-    public string DateFormatted => Date.ToString("ddd dd MMM yyyy");
+    public string DateFormatted => Date.ToString("dd MMM");
     public bool IsFuture { get; init; }
     public bool IsToday { get; init; }
     public bool IsEditable { get; init; }
@@ -46,7 +46,7 @@ public sealed class GridCellViewModel : ObservableObject
 
     public SolidColorBrush CellFillBrush => GetNeonLimeBrush(CompletedCount, IsFuture);
     public SolidColorBrush CellBorderBrush => IsSelected
-        ? new SolidColorBrush(Color.FromArgb(255, 204, 255, 17)) // #ccff11
+        ? new SolidColorBrush(Color.FromArgb(255, 204, 255, 17))
         : IsToday
             ? new SolidColorBrush(Color.FromArgb(170, 204, 255, 17))
             : new SolidColorBrush(Color.FromArgb(255, 28, 28, 34));
@@ -67,10 +67,10 @@ public sealed class GridCellViewModel : ObservableObject
         return count switch
         {
             <= 0 => new SolidColorBrush(Color.FromArgb(255, 18, 18, 23)),
-            1 => new SolidColorBrush(Color.FromArgb(77, 204, 255, 17)),       // 30% #ccff11
-            2 => new SolidColorBrush(Color.FromArgb(140, 204, 255, 17)),      // 55% #ccff11
-            3 => new SolidColorBrush(Color.FromArgb(204, 204, 255, 17)),      // 80% #ccff11
-            _ => new SolidColorBrush(Color.FromArgb(255, 204, 255, 17))       // 100% #ccff11
+            1 => new SolidColorBrush(Color.FromArgb(77, 204, 255, 17)),
+            2 => new SolidColorBrush(Color.FromArgb(140, 204, 255, 17)),
+            3 => new SolidColorBrush(Color.FromArgb(204, 204, 255, 17)),
+            _ => new SolidColorBrush(Color.FromArgb(255, 204, 255, 17))
         };
     }
 }
@@ -114,7 +114,7 @@ public sealed class ActivityRowViewModel : ObservableObject
     }
 
     public SolidColorBrush CheckIndicatorFill => IsCompletedOnSelectedDate
-        ? new SolidColorBrush(Color.FromArgb(255, 204, 255, 17)) // #ccff11
+        ? new SolidColorBrush(Color.FromArgb(255, 204, 255, 17))
         : new SolidColorBrush(Color.FromArgb(255, 18, 18, 22));
 
     public SolidColorBrush CheckIndicatorBorder => IsCompletedOnSelectedDate
@@ -139,6 +139,17 @@ public sealed class CategoryGroupViewModel : ObservableObject
     public string Name => Model.Name;
     public string UpperName => Model.Name.ToUpperInvariant();
 
+    /// <summary>
+    /// Geometría SVG oficial de Solar Icons (https://solar-icons.dev/) según categoría.
+    /// </summary>
+    public string SolarIconPath => Id switch
+    {
+        "cat_fisica" => "M8.35 12.16L12.17 8.35M15.27 11.46L11.46 15.27 M12.57 20.57L8.38 20.57L3.43 15.62L3.43 11.43L7.62 11.43L12.57 16.38Z M20.57 12.57L16.38 12.57L11.43 7.62L11.43 3.43L15.62 3.43L20.57 8.38Z",
+        "cat_pc" => "M15.5 9L17.67 12L15.5 15 M13.29 7.17L10.71 16.83 M8.5 9L6.33 12L8.5 15 M4 4H20V20H4Z",
+        "cat_estudio" => "M6 2H18C19.1 2 20 2.9 20 4V20C20 21.1 19.1 22 18 22H6C4.9 22 4 21.1 4 20V4C4 2.9 4.9 2 6 2Z M9 2V11L11 9.5L13 11V2",
+        _ => "M4 4H10V10H4Z M14 4H20V10H14Z M4 14H10V20H4Z M14 14H20V20H14Z"
+    };
+
     public bool IsFilterActive
     {
         get => _isFilterActive;
@@ -154,7 +165,7 @@ public sealed class CategoryGroupViewModel : ObservableObject
 
     public SolidColorBrush HeaderForeground => IsFilterActive
         ? new SolidColorBrush(Color.FromArgb(255, 204, 255, 17))
-        : new SolidColorBrush(Color.FromArgb(255, 165, 165, 178));
+        : new SolidColorBrush(Color.FromArgb(255, 175, 175, 188));
 
     public SolidColorBrush SidebarAccentBrush => IsFilterActive
         ? new SolidColorBrush(Color.FromArgb(255, 204, 255, 17))
@@ -174,14 +185,13 @@ public sealed class DashboardViewModel : ObservableObject
     private LocalCacheSnapshot _snapshot = new();
     private LocalDeviceSettings _deviceSettings = new();
 
+    private bool _isLoggedIn;
+    private string _loginErrorText = string.Empty;
     private DateOnly _selectedDate;
     private string? _activeCategoryFilterId;
-    private string _activeCategoryFilterLabel = "Todas las categorías";
-    private string _syncStatusText = "Conectando...";
-    private string _syncDetailText = "Iniciando motor Cloud...";
+    private string _syncStatusText = "Offline";
     private bool _isCloudOnline;
     private string _selectedDateBannerText = "HOY";
-    private string _selectedDateSubText = "";
     private bool _isSelectedDateEditable = true;
     private int _selectedDayCompletedCount;
     private ActivityItem? _inspectedActivity;
@@ -191,6 +201,28 @@ public sealed class DashboardViewModel : ObservableObject
     public ObservableCollection<CategoryGroupViewModel> VisibleCategoryColumns { get; } = [];
     public ObservableCollection<ActivityItem> ArchivedActivities { get; } = [];
     public ObservableCollection<string> SelectedDayReadOnlySummary { get; } = [];
+
+    public bool IsLoggedIn
+    {
+        get => _isLoggedIn;
+        set
+        {
+            if (SetProperty(ref _isLoggedIn, value))
+            {
+                OnPropertyChanged(nameof(LoginOverlayVisibility));
+                OnPropertyChanged(nameof(WorkspaceVisibility));
+            }
+        }
+    }
+
+    public Visibility LoginOverlayVisibility => IsLoggedIn ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility WorkspaceVisibility => IsLoggedIn ? Visibility.Visible : Visibility.Collapsed;
+
+    public string LoginErrorText
+    {
+        get => _loginErrorText;
+        set => SetProperty(ref _loginErrorText, value);
+    }
 
     public DateOnly SelectedDate
     {
@@ -204,22 +236,10 @@ public sealed class DashboardViewModel : ObservableObject
         set => SetProperty(ref _activeCategoryFilterId, value);
     }
 
-    public string ActiveCategoryFilterLabel
-    {
-        get => _activeCategoryFilterLabel;
-        set => SetProperty(ref _activeCategoryFilterLabel, value);
-    }
-
     public string SyncStatusText
     {
         get => _syncStatusText;
         set => SetProperty(ref _syncStatusText, value);
-    }
-
-    public string SyncDetailText
-    {
-        get => _syncDetailText;
-        set => SetProperty(ref _syncDetailText, value);
     }
 
     public bool IsCloudOnline
@@ -235,19 +255,13 @@ public sealed class DashboardViewModel : ObservableObject
     }
 
     public SolidColorBrush SyncDotBrush => IsCloudOnline
-        ? new SolidColorBrush(Color.FromArgb(255, 204, 255, 17)) // #ccff11 online
-        : new SolidColorBrush(Color.FromArgb(255, 255, 140, 40));
+        ? new SolidColorBrush(Color.FromArgb(255, 204, 255, 17))
+        : new SolidColorBrush(Color.FromArgb(255, 255, 120, 40));
 
     public string SelectedDateBannerText
     {
         get => _selectedDateBannerText;
         set => SetProperty(ref _selectedDateBannerText, value);
-    }
-
-    public string SelectedDateSubText
-    {
-        get => _selectedDateSubText;
-        set => SetProperty(ref _selectedDateSubText, value);
     }
 
     public bool IsSelectedDateEditable
@@ -280,7 +294,7 @@ public sealed class DashboardViewModel : ObservableObject
     public Visibility InspectorVisibility => InspectedActivity is not null ? Visibility.Visible : Visibility.Collapsed;
     public string InspectedActivityTitle => InspectedActivity?.Name ?? string.Empty;
     public string InspectedActivityMarkdown => string.IsNullOrWhiteSpace(InspectedActivity?.MarkdownContent)
-        ? "(Sin contenido Markdown registrado para esta actividad)"
+        ? "—"
         : InspectedActivity!.MarkdownContent;
     public List<AttachmentItem> InspectedActivityAttachments => InspectedActivity?.Attachments ?? [];
 
@@ -300,13 +314,12 @@ public sealed class DashboardViewModel : ObservableObject
 
         SelectedDate = LogicalDateService.GetLogicalToday();
 
-        _firestoreWatcher.SyncTelemetryChanged += (online, headline, detail) =>
+        _firestoreWatcher.SyncTelemetryChanged += (online, shortStatus) =>
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
                 IsCloudOnline = online;
-                SyncStatusText = headline;
-                SyncDetailText = detail;
+                SyncStatusText = shortStatus;
             });
         };
 
@@ -323,12 +336,58 @@ public sealed class DashboardViewModel : ObservableObject
     public async Task InitializeAsync()
     {
         _deviceSettings = await _cacheStore.LoadDeviceSettingsAsync();
+        bool restored = await _authService.TryRestoreSessionAsync(_deviceSettings, _cacheStore);
+
+        if (!restored)
+        {
+            // Sin sesión activa v2: resetear base de datos local para evitar conflictos de concurrencia y exigir login
+            _snapshot = await _cacheStore.ResetAndSeedCleanSnapshotAsync();
+            IsLoggedIn = false;
+            RebuildAllViewModels();
+            return;
+        }
+
         _snapshot = await _cacheStore.LoadSnapshotAsync();
         SelectedDate = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
-
+        IsLoggedIn = true;
         RebuildAllViewModels();
 
-        _ = Task.Run(() => _firestoreWatcher.InitializeAndStartAsync(_deviceSettings, _snapshot));
+        _ = Task.Run(() => _firestoreWatcher.StartAuthenticatedSyncAsync(_deviceSettings));
+    }
+
+    public async Task<bool> LoginWithEmailPasswordAsync(string email, string password)
+    {
+        LoginErrorText = string.Empty;
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        {
+            LoginErrorText = "Ingresá email y contraseña.";
+            return false;
+        }
+
+        var (ok, err) = await _authService.SignInOrCreateAsync(email, password, _deviceSettings, _cacheStore);
+        if (!ok)
+        {
+            LoginErrorText = err ?? "Error al iniciar sesión.";
+            return false;
+        }
+
+        _snapshot = await _cacheStore.LoadSnapshotAsync();
+        SelectedDate = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
+        IsLoggedIn = true;
+        RebuildAllViewModels();
+
+        _ = Task.Run(() => _firestoreWatcher.StartAuthenticatedSyncAsync(_deviceSettings));
+        return true;
+    }
+
+    public async Task LogoutAndResetAsync()
+    {
+        _firestoreWatcher.StopSync();
+        await _authService.SignOutAndResetAsync(_deviceSettings, _cacheStore);
+        _snapshot = await _cacheStore.LoadSnapshotAsync();
+        InspectedActivity = null;
+        IsLoggedIn = false;
+        RebuildAllViewModels();
     }
 
     public void SelectToday()
@@ -360,13 +419,10 @@ public sealed class DashboardViewModel : ObservableObject
         if (string.IsNullOrEmpty(categoryId) || ActiveCategoryFilterId == categoryId)
         {
             ActiveCategoryFilterId = null;
-            ActiveCategoryFilterLabel = "Todas las categorías";
         }
         else
         {
             ActiveCategoryFilterId = categoryId;
-            string catName = _snapshot.Categories.FirstOrDefault(c => c.Id == categoryId)?.Name ?? "Categoría";
-            ActiveCategoryFilterLabel = catName;
         }
 
         RebuildAllViewModels();
@@ -531,17 +587,14 @@ public sealed class DashboardViewModel : ObservableObject
         if (SelectedDate == logicalToday)
         {
             SelectedDateBannerText = "HOY";
-            SelectedDateSubText = $"{SelectedDate:dddd dd MMM} · Editable (Corte 04:00 AM)";
         }
         else if (SelectedDate == logicalYesterday)
         {
             SelectedDateBannerText = "AYER";
-            SelectedDateSubText = $"{SelectedDate:dddd dd MMM} · Editable";
         }
         else
         {
-            SelectedDateBannerText = SelectedDate.ToString("dd MMM yyyy").ToUpperInvariant();
-            SelectedDateSubText = "Registro histórico · Solo lectura";
+            SelectedDateBannerText = SelectedDate.ToString("dd MMM").ToUpperInvariant();
         }
 
         DateOnly firstUse = LogicalDateService.ParseDateOrToday(_snapshot.Config.FirstUseDate, rollover);

@@ -1,82 +1,62 @@
 import PhotosUI
 import SwiftUI
 
-/// Panel de configuración de Wallpaper Vertical Local (iPhone - 0 ms) y Login con Email/Password en Firebase Auth.
 struct AuthSettingsSheet: View {
     @ObservedObject var store: FirestoreManager
     @ObservedObject var wallpaperStore: LocalWallpaperStore
 
     @Environment(\.dismiss) private var dismiss
-
     @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var email: String = ""
-    @State private var password: String = ""
-    @State private var authMessage: String = ""
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Wallpaper Vertical Local (iPhone · 0 ms)") {
+                Section("Wallpaper") {
                     PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                        Label("Elegir imagen vertical de tu galería...", systemImage: "photo.on.rectangle")
+                        HStack(spacing: 10) {
+                            SolarIcon(kind: .gallery, size: 16, color: .neonLime)
+                            Text("Seleccionar imagen...")
+                                .foregroundStyle(Color.neonLime)
+                        }
+                    }
+
+                    Slider(
+                        value: Binding(
+                            get: { wallpaperStore.dimmingOpacity },
+                            set: { wallpaperStore.updateDimming($0) }
+                        ),
+                        in: 0.45...0.95
+                    )
+                    .tint(Color.neonLime)
+                }
+
+                Section("Sesión") {
+                    HStack {
+                        Text(store.currentUserEmail)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(store.syncStatusText)
+                            .font(.caption)
                             .foregroundStyle(Color.neonLime)
                     }
 
-                    VStack(alignment: .leading) {
-                        Text("Oscurecimiento (Dimming): \(Int(wallpaperStore.dimmingOpacity * 100))%")
-                            .font(.caption)
-                        Slider(
-                            value: Binding(
-                                get: { wallpaperStore.dimmingOpacity },
-                                set: { wallpaperStore.updateDimming($0) }
-                            ),
-                            in: 0.45...0.95
-                        )
-                        .tint(Color.neonLime)
-                    }
-                }
-
-                Section("Sincronización Cloud Firebase (Email / Password)") {
-                    if let currentEmail = store.currentUserEmail {
-                        HStack {
-                            Image(systemName: "checkmark.seal.fill")
-                                .foregroundStyle(Color.neonLime)
-                            Text("Conectado como \(currentEmail)")
-                                .font(.subheadline)
+                    Button(role: .destructive) {
+                        store.logoutAndReset()
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 10) {
+                            SolarIcon(kind: .logout, size: 16, color: .red)
+                            Text("Cerrar sesión")
                         }
-                    }
-
-                    TextField("Tu email personal", text: $email)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.emailAddress)
-
-                    SecureField("Contraseña", text: $password)
-
-                    Button("Iniciar Sesión y Sincronizar") {
-                        Task {
-                            do {
-                                try await store.signIn(email: email, password: password)
-                                authMessage = "Sesión iniciada y sincronizando en tiempo real."
-                            } catch {
-                                authMessage = error.localizedDescription
-                            }
-                        }
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.neonLime)
-
-                    if !authMessage.isEmpty {
-                        Text(authMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
             }
-            .navigationTitle("Fondo & Cloud")
+            .navigationTitle("Ajustes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Listo") { dismiss() }
+                    Button("OK") { dismiss() }
                         .foregroundStyle(Color.neonLime)
                 }
             }

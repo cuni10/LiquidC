@@ -7,15 +7,6 @@ using LiquidC.Windows.Core.Models;
 
 namespace LiquidC.Windows.Core.Services;
 
-/// <summary>
-/// Motor de sincronización Cloud Firestore para Windows 11 basado en la API REST v1 oficial de Firestore
-/// (`documents:commit` con transformaciones atómicas `appendMissingElements` / `removeAllFromArray`).
-///
-/// Ventajas críticas frente al SDK gRPC de servidor:
-/// 1. 100% compatible con Firebase Auth ID Tokens de cliente (sin exigir Service Account JSON).
-/// 2. Sin caídas silenciosas de canales HTTP/2 ni DLLs nativas de gRPC bloqueadas.
-/// 3. Telemetría explícita en milisegundos, origen del último cambio ("Windows 11" vs "iOS 26") y estado en vivo.
-/// </summary>
 public sealed class ResilientFirestoreWatcher : IDisposable
 {
     private readonly LocalCacheStore _cacheStore;
@@ -28,7 +19,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
     private CancellationTokenSource? _cts;
 
     public event Action<LocalCacheSnapshot>? RemoteSnapshotUpdated;
-    public event Action<bool, string, string>? SyncTelemetryChanged; // (isOnline, statusLine, detailLine)
+    public event Action<bool, string>? SyncTelemetryChanged; // (isOnline, shortStatus)
 
     public ResilientFirestoreWatcher(LocalCacheStore cacheStore, FirebaseAuthRestService authService)
     {
@@ -38,20 +29,25 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
     }
 
-    public async Task InitializeAndStartAsync(LocalDeviceSettings settings, LocalCacheSnapshot currentSnapshot)
+    public async Task StartAuthenticatedSyncAsync(LocalDeviceSettings settings)
     {
         _settings = settings;
-        NotifyTelemetry(false, "Conectando a Firebase...", "Autenticando en liquidc-cuni");
-
-        var (authOk, authErr) = await _authService.EnsureAuthenticatedAsync(_settings, _cacheStore);
-        if (!authOk || string.IsNullOrEmpty(_authService.CurrentUid))
+        if (!_authService.IsAuthenticated || string.IsNullOrEmpty(_authService.CurrentUid))
         {
-            NotifyTelemetry(false, "Error de Auth Firebase", authErr ?? "Sin UID");
+            NotifyTelemetry(false, "Sin sesión");
             return;
         }
 
         await PerformFullSyncCycleAsync(seedIfEmpty: true);
         StartRealtimePollingLoop();
+    }
+
+    public void StopSync()
+    {
+        _cts?.Cancel();
+        _pollTimer?.Dispose();
+        _pollTimer = null;
+        NotifyTelemetry(false, "Sin sesión");
     }
 
     public async Task EnqueueAndFlushMutationAsync(OfflineMutation mutation)
@@ -66,7 +62,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
 
     public async Task ForceSyncNowAsync()
     {
-        NotifyTelemetry(true, "Sincronizando...", "Verificando cambios en liquidc-cuni");
+        if (!_authService.IsAuthenticated) return;
         await PerformFullSyncCycleAsync(seedIfEmpty: true);
     }
 
@@ -91,7 +87,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             string? uid = _authService.CurrentUid;
             if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(uid))
             {
-                NotifyTelemetry(false, $"Offline ({queue.Count} en cola)", "Esperando token Firebase Auth");
+                NotifyTelemetry(false, "Offline");
                 return;
             }
 
@@ -104,10 +100,9 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 {
                     await ExecuteMutationRestAsync(projectId, uid, token, item);
                 }
-                catch (Exception ex)
+                catch
                 {
                     remaining.Add(item);
-                    NotifyTelemetry(false, $"Error al subir ({remaining.Count} pend.)", ex.Message);
                 }
             }
 
@@ -150,7 +145,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                                 fields = new Dictionary<string, object>
                                 {
                                     ["yearMonth"] = new { stringValue = mutation.YearMonth },
-                                    ["lastModifiedBy"] = new { stringValue = "Windows 11" },
+                                    ["lastModifiedBy"] = new { stringValue = "PC" },
                                     ["updatedAt"] = new { stringValue = DateTime.UtcNow.ToString("O") }
                                 }
                             },
@@ -181,20 +176,17 @@ public sealed class ResilientFirestoreWatcher : IDisposable
 
             case MutationType.UpsertActivity:
                 if (mutation.ActivityPayload is null) return;
-                ActivityItem act = mutation.ActivityPayload;
-                await UpsertActivityDocumentAsync(baseDocs, token, act);
+                await UpsertActivityDocumentAsync(baseDocs, token, mutation.ActivityPayload);
                 break;
 
             case MutationType.UpsertCategory:
                 if (mutation.CategoryPayload is null) return;
-                CategoryItem cat = mutation.CategoryPayload;
-                await UpsertCategoryDocumentAsync(baseDocs, token, cat);
+                await UpsertCategoryDocumentAsync(baseDocs, token, mutation.CategoryPayload);
                 break;
 
             case MutationType.UpdateConfig:
                 if (mutation.ConfigPayload is null) return;
-                UserConfig cfg = mutation.ConfigPayload;
-                await UpsertConfigDocumentAsync(baseDocs, token, cfg);
+                await UpsertConfigDocumentAsync(baseDocs, token, mutation.ConfigPayload);
                 break;
         }
     }
@@ -217,7 +209,6 @@ public sealed class ResilientFirestoreWatcher : IDisposable
 
             var snapshot = await _cacheStore.LoadSnapshotAsync();
 
-            // 1. Leer Categorías
             using JsonDocument? catsJson = await GetJsonDocumentAsync($"{baseUrl}/categories?pageSize=100", token);
             if (catsJson is not null && catsJson.RootElement.TryGetProperty("documents", out JsonElement catDocs))
             {
@@ -229,11 +220,9 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             }
             else if (seedIfEmpty)
             {
-                // Si la nube aún no tiene las categorías iniciales para este UID, sembrarlas ahora
                 await SeedInitialDataToFirestoreAsync(baseDocs, token, snapshot);
             }
 
-            // 2. Leer Actividades
             using JsonDocument? actsJson = await GetJsonDocumentAsync($"{baseUrl}/activities?pageSize=200", token);
             if (actsJson is not null && actsJson.RootElement.TryGetProperty("documents", out JsonElement actDocs))
             {
@@ -244,34 +233,31 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 }
             }
 
-            // 3. Leer Registros Mensuales (máximo 12 lecturas por año)
             string lastOrigin = "Cloud";
             using JsonDocument? logsJson = await GetJsonDocumentAsync($"{baseUrl}/activity_logs?pageSize=24", token);
             if (logsJson is not null && logsJson.RootElement.TryGetProperty("documents", out JsonElement logDocs))
             {
                 var (parsedLogs, latestModifiedBy) = ParseMonthlyLogs(logDocs);
-                foreach (var kvp in parsedLogs)
-                {
-                    snapshot.MonthlyLogs[kvp.Key] = kvp.Value;
-                }
+                snapshot.MonthlyLogs = parsedLogs;
                 if (!string.IsNullOrEmpty(latestModifiedBy))
                 {
                     lastOrigin = latestModifiedBy;
                 }
+            }
+            else
+            {
+                snapshot.MonthlyLogs.Clear();
             }
 
             await _cacheStore.SaveSnapshotAsync(snapshot);
             RemoteSnapshotUpdated?.Invoke(snapshot);
 
             sw.Stop();
-            NotifyTelemetry(
-                true,
-                $"Cloud OK · {sw.ElapsedMilliseconds} ms",
-                $"UID {uid[..6]} · Últ. origen: {lastOrigin} ({DateTime.Now:HH:mm:ss})");
+            NotifyTelemetry(true, $"{lastOrigin} · {sw.ElapsedMilliseconds}ms");
         }
-        catch (Exception ex)
+        catch
         {
-            NotifyTelemetry(false, "Error de conexión Cloud", ex.Message);
+            NotifyTelemetry(false, "Offline");
         }
     }
 
@@ -297,7 +283,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             {
                 ["firstUseDate"] = new { stringValue = cfg.FirstUseDate },
                 ["dayRolloverHour"] = new { integerValue = cfg.DayRolloverHour.ToString() },
-                ["lastModifiedBy"] = new { stringValue = "Windows 11" },
+                ["lastModifiedBy"] = new { stringValue = "PC" },
                 ["updatedAt"] = new { stringValue = DateTime.UtcNow.ToString("O") }
             }
         };
@@ -348,7 +334,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             ["attachments"] = new { arrayValue = new { values = attachmentValues } },
             ["isArchived"] = new { booleanValue = act.IsArchived },
             ["createdAt"] = new { stringValue = act.CreatedAt },
-            ["lastModifiedBy"] = new { stringValue = "Windows 11" }
+            ["lastModifiedBy"] = new { stringValue = "PC" }
         };
 
         if (!string.IsNullOrEmpty(act.ArchivedAt))
@@ -435,7 +421,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             string docId = ExtractDocId(doc);
             string ym = GetString(f, "yearMonth", docId.Replace("logs_", "").Replace('_', '-'));
             string updatedAt = GetString(f, "updatedAt", "");
-            string modifiedBy = GetString(f, "lastModifiedBy", "iOS / Cloud");
+            string modifiedBy = GetString(f, "lastModifiedBy", "Cloud");
 
             if (string.CompareOrdinal(updatedAt, latestTimestamp) >= 0 && !string.IsNullOrEmpty(modifiedBy))
             {
@@ -552,7 +538,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
     {
         _cts?.Cancel();
         _cts = new CancellationTokenSource();
-        _pollTimer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        _pollTimer = new PeriodicTimer(TimeSpan.FromSeconds(3));
 
         _ = Task.Run(async () =>
         {
@@ -575,14 +561,14 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         {
             _ = Task.Run(async () =>
             {
-                await Task.Delay(1200);
+                await Task.Delay(1000);
                 await PerformFullSyncCycleAsync(seedIfEmpty: false);
             });
         }
     }
 
-    private void NotifyTelemetry(bool isOnline, string status, string detail)
-        => SyncTelemetryChanged?.Invoke(isOnline, status, detail);
+    private void NotifyTelemetry(bool isOnline, string status)
+        => SyncTelemetryChanged?.Invoke(isOnline, status);
 
     public void Dispose()
     {

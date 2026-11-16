@@ -8,79 +8,78 @@
     Title="LiquidC">
 
     <Grid x:Name="RootGrid" Background="{x:Null}">
-        <Grid.ColumnDefinitions>
-            <!-- ZONA 1: Left Sidebar Minimalista Estilo Obsidian (240 px) -->
-            <ColumnDefinition Width="240" />
-            <!-- ZONA 2: Workspace Horizontal Principal -->
-            <ColumnDefinition Width="*" />
-            <!-- ZONA 3: Inspector Lateral Derecho de Solo Lectura (Markdown / Rutinas) -->
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
 
         <!-- CAPA 0 GLOBAL: Wallpaper Local Desenfocado + Dimming Oscuro (#050507) -->
-        <Grid Grid.ColumnSpan="3" IsHitTestVisible="False">
+        <Grid IsHitTestVisible="False">
             <Border Background="#FF050507" />
             <Image x:Name="WallpaperImage"
                    Stretch="UniformToFill"
                    Opacity="0.28" />
             <Rectangle x:Name="DimmingOverlay"
                        Fill="#FF050507"
-                       Opacity="0.82" />
+                       Opacity="0.80" />
         </Grid>
 
-        <!-- ZONA 1: LEFT SIDEBAR ESTILO OBSIDIAN (Acrílico translúcido + minimalista) -->
-        <Border Grid.Column="0"
-                Background="{StaticResource LiquidGlassHeaderAcrylicBrush}"
-                BorderBrush="#16FFFFFF"
-                BorderThickness="0,0,1,0"
-                Padding="16,38,16,14">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+        <!-- CAPA 1: WORKSPACE PRINCIPAL (Visible únicamente cuando hay sesión iniciada) -->
+        <Grid Visibility="{x:Bind ViewModel.WorkspaceVisibility, Mode=OneWay}">
+            <Grid.ColumnDefinitions>
+                <!-- Left Sidebar Ultra-Minimalista con Solar Icons (210 px) -->
+                <ColumnDefinition Width="210" />
+                <!-- Workspace Horizontal Principal -->
+                <ColumnDefinition Width="*" />
+                <!-- Inspector Lateral Derecho Markdown -->
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-                <!-- 1. Cabecera Minimalista de Marca -->
-                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="4,0,0,22">
-                    <Border Width="9" Height="9" CornerRadius="5" Background="{StaticResource NeonLimeBrush}" VerticalAlignment="Center" />
-                    <TextBlock Text="LIQUIDC"
-                               FontSize="13"
-                               FontWeight="Bold"
-                               CharacterSpacing="160"
-                               Foreground="#EEFFFFFF"
-                               VerticalAlignment="Center" />
-                </StackPanel>
+            <!-- ZONA 1: LEFT SIDEBAR ULTRA-MINIMALISTA (Solar Icons + Sin texto de más) -->
+            <Border Grid.Column="0"
+                    Background="{StaticResource LiquidGlassHeaderAcrylicBrush}"
+                    BorderBrush="#14FFFFFF"
+                    BorderThickness="0,0,1,0"
+                    Padding="14,38,14,14">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                <!-- 2. Selector de Fecha Editable (Hoy / Ayer) -->
-                <StackPanel Grid.Row="1" Spacing="6" Margin="0,0,0,22">
-                    <TextBlock Text="REGISTRO ACTIVO"
-                               FontSize="10"
-                               FontWeight="SemiBold"
-                               CharacterSpacing="110"
-                               Foreground="#55FFFFFF"
-                               Margin="4,0,0,2" />
-                    <Grid ColumnSpacing="6">
+                    <!-- Marca -->
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="9" Margin="6,0,0,20">
+                        <Border Width="8" Height="8" CornerRadius="4" Background="{StaticResource NeonLimeBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="LiquidC"
+                                   FontSize="14"
+                                   FontWeight="Bold"
+                                   Foreground="#EEFFFFFF"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <!-- Selector Hoy / Ayer con Solar Calendar Icon -->
+                    <Grid Grid.Row="1" ColumnSpacing="6" Margin="0,0,0,18">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="BtnSelectToday"
-                                Grid.Column="0"
-                                Content="Hoy"
+                        <Button Grid.Column="0"
                                 HorizontalAlignment="Stretch"
                                 Click="OnSelectTodayClick"
                                 CornerRadius="8"
                                 Padding="0,7"
-                                FontSize="12"
-                                FontWeight="SemiBold"
-                                Background="#16CCFF11"
-                                BorderBrush="#45CCFF11"
-                                Foreground="{StaticResource NeonLimeBrush}" />
-                        <Button x:Name="BtnSelectYesterday"
-                                Grid.Column="1"
+                                Background="#14CCFF11"
+                                BorderBrush="#40CCFF11">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Viewbox Width="13" Height="13">
+                                    <Path Data="M10 21.75H14C17.77 21.75 19.66 21.75 20.83 20.58C22 19.41 22 17.52 22 13.75V11.75C22 7.98 22 6.09 20.83 4.92C19.66 3.75 17.77 3.75 14 3.75H10C6.23 3.75 4.34 3.75 3.17 4.92C2 6.09 2 7.98 2 11.75V13.75C2 17.52 2 19.41 3.17 20.58C4.34 21.75 6.23 21.75 10 21.75Z M2.04 8.75H21.96 M7 3.78V2.25 M17 3.78V2.25"
+                                          Stroke="{StaticResource NeonLimeBrush}"
+                                          StrokeThickness="1.8" />
+                                </Viewbox>
+                                <TextBlock Text="Hoy" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource NeonLimeBrush}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="1"
                                 Content="Ayer"
                                 HorizontalAlignment="Stretch"
                                 Click="OnSelectYesterdayClick"
@@ -89,490 +88,546 @@
                                 FontSize="12"
                                 Background="#0DFFFFFF"
                                 BorderBrush="#18FFFFFF"
-                                Foreground="#BBFFFFFF" />
+                                Foreground="#AAFFFFFF" />
                     </Grid>
-                </StackPanel>
 
-                <!-- 3. Árbol de Categorías / Filtro de Grilla estilo Obsidian -->
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="ESPACIOS / FILTRO GRILLA"
-                                   FontSize="10"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="110"
-                                   Foreground="#55FFFFFF"
-                                   Margin="4,0,0,6" />
+                    <!-- Navegación por Categoría con Solar Icons -->
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="3">
+                            <!-- Todas (Solar widget-2-linear) -->
+                            <Button HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left"
+                                    Click="OnClearCategoryFilterClick"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    CornerRadius="8"
+                                    Padding="8,8">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Viewbox Width="15" Height="15">
+                                        <Path Data="M6.5 10.5C4.29 10.5 2.5 8.71 2.5 6.5C2.5 4.29 4.29 2.5 6.5 2.5C8.71 2.5 10.5 4.29 10.5 6.5C10.5 8.71 8.71 10.5 6.5 10.5Z M17.5 21.5C15.29 21.5 13.5 19.71 13.5 17.5C13.5 15.29 15.29 13.5 17.5 13.5C19.71 13.5 21.5 15.29 21.5 17.5C21.5 19.71 19.71 21.5 17.5 21.5Z M3 14H10V21H3Z M14 3H21V10H14Z"
+                                              Stroke="{StaticResource NeonLimeBrush}"
+                                              StrokeThickness="1.8" />
+                                    </Viewbox>
+                                    <TextBlock Text="Todo" FontSize="13" Foreground="#EEFFFFFF" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
 
-                        <Button HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Left"
-                                Click="OnClearCategoryFilterClick"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                CornerRadius="7"
-                                Padding="8,7">
-                            <StackPanel Orientation="Horizontal" Spacing="9">
-                                <TextBlock Text="◈" Foreground="{StaticResource NeonLimeBrush}" FontSize="12" />
-                                <TextBlock Text="Vista Global (Todas)" FontSize="13" Foreground="#DDFFFFFF" />
-                            </StackPanel>
-                        </Button>
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.CategoryGroups, Mode=OneWay}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="2" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:CategoryGroupViewModel">
+                                        <Button HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Left"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                CornerRadius="8"
+                                                Padding="6,8"
+                                                Tag="{x:Bind Id}"
+                                                Click="OnCategoryHeaderFilterClick">
+                                            <Grid ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="3" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0"
+                                                        Width="3"
+                                                        Height="14"
+                                                        CornerRadius="1"
+                                                        Background="{x:Bind SidebarAccentBrush, Mode=OneWay}" />
+                                                <Viewbox Grid.Column="1" Width="15" Height="15">
+                                                    <Path Data="{x:Bind SolarIconPath}"
+                                                          Stroke="{x:Bind HeaderForeground, Mode=OneWay}"
+                                                          StrokeThickness="1.8" />
+                                                </Viewbox>
+                                                <TextBlock Grid.Column="2"
+                                                           Text="{x:Bind Name}"
+                                                           FontSize="13"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Foreground="{x:Bind HeaderForeground, Mode=OneWay}"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
 
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.CategoryGroups, Mode=OneWay}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Spacing="2" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:CategoryGroupViewModel">
-                                    <Button HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Left"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            CornerRadius="7"
-                                            Padding="6,7"
-                                            Tag="{x:Bind Id}"
-                                            Click="OnCategoryHeaderFilterClick">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="3" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0"
-                                                    Width="3"
-                                                    Height="14"
-                                                    CornerRadius="2"
-                                                    Background="{x:Bind SidebarAccentBrush, Mode=OneWay}" />
-                                            <TextBlock Grid.Column="1"
-                                                       Margin="10,0,0,0"
-                                                       Text="{x:Bind Name}"
-                                                       FontSize="13"
-                                                       Foreground="{x:Bind HeaderForeground, Mode=OneWay}" />
-                                        </Grid>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </ScrollViewer>
-
-                <!-- 4. Acciones de Gestión Minimalistas -->
-                <StackPanel Grid.Row="3" Spacing="6" Margin="0,12,0,14">
-                    <Button Content="+ Nueva Actividad"
-                            HorizontalAlignment="Stretch"
-                            Click="OnNewActivityClick"
-                            CornerRadius="8"
-                            Padding="10,8"
-                            FontSize="12"
-                            FontWeight="SemiBold"
-                            Background="{StaticResource NeonLimeBrush}"
-                            Foreground="#FF000000"
-                            BorderThickness="0" />
-
-                    <Grid ColumnSpacing="6">
+                    <!-- Barra de Iconos Puros Solar Icons (Sin texto redundante) -->
+                    <Grid Grid.Row="3" ColumnSpacing="6" Margin="0,10,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
+
+                        <!-- Nueva Actividad (Solar add-circle-linear) -->
                         <Button Grid.Column="0"
-                                Content="Fondo"
+                                HorizontalAlignment="Stretch"
+                                Click="OnNewActivityClick"
+                                CornerRadius="8"
+                                Padding="0,8"
+                                Background="{StaticResource NeonLimeBrush}"
+                                BorderThickness="0"
+                                ToolTipService.ToolTip="Nueva actividad">
+                            <Viewbox Width="16" Height="16">
+                                <Path Data="M12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12C22 6.48 17.52 2 12 2Z M15 12H9 M12 9V15"
+                                      Stroke="#FF000000"
+                                      StrokeThickness="2" />
+                            </Viewbox>
+                        </Button>
+
+                        <!-- Wallpaper (Solar gallery-minimalistic-linear) -->
+                        <Button Grid.Column="1"
                                 HorizontalAlignment="Stretch"
                                 Click="OnOpenSettingsDialogClick"
                                 CornerRadius="8"
-                                Padding="0,6"
-                                FontSize="11"
+                                Padding="0,8"
                                 Background="#0DFFFFFF"
                                 BorderBrush="#18FFFFFF"
-                                Foreground="#AAFFFFFF" />
-                        <Button Grid.Column="1"
-                                Content="Archivadas"
+                                ToolTipService.ToolTip="Wallpaper">
+                            <Viewbox Width="16" Height="16">
+                                <Path Data="M4 4H20V20H4Z M14 8C14 6.9 14.9 6 16 6C17.1 6 18 6.9 18 8C18 9.1 17.1 10 16 10C14.9 10 14 9.1 14 8Z M5 14L8 11L12 15L16 12L19 16"
+                                      Stroke="#CCFFFFFF"
+                                      StrokeThickness="1.7" />
+                            </Viewbox>
+                        </Button>
+
+                        <!-- Archivadas (Solar archive-minimalistic-linear) -->
+                        <Button Grid.Column="2"
                                 HorizontalAlignment="Stretch"
                                 Click="OnShowArchivedDialogClick"
                                 CornerRadius="8"
-                                Padding="0,6"
-                                FontSize="11"
+                                Padding="0,8"
                                 Background="#0DFFFFFF"
                                 BorderBrush="#18FFFFFF"
-                                Foreground="#AAFFFFFF" />
-                    </Grid>
-                </StackPanel>
+                                ToolTipService.ToolTip="Archivadas">
+                            <Viewbox Width="16" Height="16">
+                                <Path Data="M4 6H20V21H4Z M3 3H21V6H3Z M9.5 14L11 16L14.5 12"
+                                      Stroke="#CCFFFFFF"
+                                      StrokeThickness="1.7" />
+                            </Viewbox>
+                        </Button>
 
-                <!-- 5. Barra de Estado / Telemetría Cloud en Tiempo Real (Abajo a la izquierda estilo Obsidian) -->
-                <Border Grid.Row="4"
-                        Background="#0FFFFFFF"
-                        BorderBrush="#18FFFFFF"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="10,8">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="2">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Ellipse Width="7"
-                                         Height="7"
+                        <!-- Cerrar Sesión / Reset (Solar logout-2-linear) -->
+                        <Button Grid.Column="3"
+                                HorizontalAlignment="Stretch"
+                                Click="OnLogoutClick"
+                                CornerRadius="8"
+                                Padding="0,8"
+                                Background="#0DFFFFFF"
+                                BorderBrush="#18FFFFFF"
+                                ToolTipService.ToolTip="Cerrar sesión">
+                            <Viewbox Width="16" Height="16">
+                                <Path Data="M9 7V3H21V21H9V17 M15 12H2 M5.5 15L2 12L5.5 9"
+                                      Stroke="#CCFFFFFF"
+                                      StrokeThickness="1.7" />
+                            </Viewbox>
+                        </Button>
+                    </Grid>
+
+                    <!-- Píldora Compacta de Sincronización con Solar refresh-linear -->
+                    <Border Grid.Row="4"
+                            Background="#0CFFFFFF"
+                            BorderBrush="#16FFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,6">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                <Ellipse Width="6"
+                                         Height="6"
                                          Fill="{x:Bind ViewModel.SyncDotBrush, Mode=OneWay}"
                                          VerticalAlignment="Center" />
                                 <TextBlock Text="{x:Bind ViewModel.SyncStatusText, Mode=OneWay}"
                                            FontSize="11"
-                                           FontWeight="SemiBold"
-                                           Foreground="#EEFFFFFF" />
+                                           Foreground="#AAFFFFFF"
+                                           VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="{x:Bind ViewModel.SyncDetailText, Mode=OneWay}"
-                                       FontSize="10"
-                                       Foreground="#77FFFFFF"
-                                       TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
 
-                        <Button Grid.Column="1"
-                                Content="↻"
-                                Click="OnForceSyncClick"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Padding="6,2"
-                                FontSize="13"
-                                Foreground="#AAFFFFFF"
-                                VerticalAlignment="Center"
-                                ToolTipService.ToolTip="Forzar sincronización y medir ping con Cloud Firestore" />
-                    </Grid>
-                </Border>
-            </Grid>
-        </Border>
-
-        <!-- ZONA 2: WORKSPACE HORIZONTAL PRINCIPAL (Grilla Arriba + Columnas Abajo) -->
-        <Grid Grid.Column="1" Padding="28,36,28,24" RowSpacing="20">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-
-            <!-- Fila 0: Encabezado del Workspace -->
-            <Grid Grid.Row="0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-                    <TextBlock Text="{x:Bind ViewModel.SelectedDateBannerText, Mode=OneWay}"
-                               FontSize="22"
-                               FontWeight="Bold"
-                               CharacterSpacing="40"
-                               Foreground="#FFFFFFFF"
-                               VerticalAlignment="Center" />
-                    <Border Background="#14FFFFFF"
-                            BorderBrush="#22FFFFFF"
-                            BorderThickness="1"
-                            CornerRadius="6"
-                            Padding="10,4"
-                            VerticalAlignment="Center">
-                        <TextBlock Text="{x:Bind ViewModel.SelectedDateSubText, Mode=OneWay}"
-                                   FontSize="11"
-                                   Foreground="#AAFFFFFF" />
+                            <Button Grid.Column="1"
+                                    Click="OnForceSyncClick"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Padding="4"
+                                    ToolTipService.ToolTip="Sincronizar ahora">
+                                <Viewbox Width="13" Height="13">
+                                    <Path Data="M3.68 13V11.33C3.68 6.73 7.44 3 12.08 3C15.12 3 17.78 4.6 19.25 7 M2 11.33L3.68 13L5.36 11.33 M20.31 11V12.67C20.31 17.27 16.54 21 11.88 21C8.83 21 6.16 19.4 4.68 17 M22 12.67L20.31 11L18.63 12.67"
+                                          Stroke="#AAFFFFFF"
+                                          StrokeThickness="1.8" />
+                                </Viewbox>
+                            </Button>
+                        </Grid>
                     </Border>
-                </StackPanel>
-
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="Espacio activo:" FontSize="12" Foreground="#66FFFFFF" VerticalAlignment="Center" />
-                    <TextBlock Text="{x:Bind ViewModel.ActiveCategoryFilterLabel, Mode=OneWay}"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               Foreground="{StaticResource NeonLimeBrush}"
-                               VerticalAlignment="Center" />
-                </StackPanel>
-            </Grid>
-
-            <!-- Fila 1: Banda Horizontal de Grilla de Actividad Progresiva (Estilo GitHub en #ccff11) -->
-            <Border Grid.Row="1"
-                    Background="#B80B0B0F"
-                    BorderBrush="#1AFFFFFF"
-                    BorderThickness="1"
-                    CornerRadius="14"
-                    Padding="18,14">
-                <Grid ColumnSpacing="24">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <ScrollViewer Grid.Column="0"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Disabled">
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.GridColumns, Mode=OneWay}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" Spacing="4" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:GridWeekColumnViewModel">
-                                    <ItemsControl ItemsSource="{x:Bind Days}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Vertical" Spacing="4" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:GridCellViewModel">
-                                                <Button Width="14"
-                                                        Height="14"
-                                                        Padding="0"
-                                                        MinWidth="14"
-                                                        MinHeight="14"
-                                                        CornerRadius="3"
-                                                        Background="{x:Bind CellFillBrush, Mode=OneWay}"
-                                                        BorderBrush="{x:Bind CellBorderBrush, Mode=OneWay}"
-                                                        BorderThickness="1"
-                                                        Tag="{x:Bind}"
-                                                        Click="OnGridCellClick"
-                                                        ToolTipService.ToolTip="{x:Bind DateFormatted}" />
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-
-                    <!-- Resumen Numérico Lateral de la Grilla -->
-                    <StackPanel Grid.Column="1"
-                                VerticalAlignment="Center"
-                                HorizontalAlignment="Right"
-                                Spacing="6">
-                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
-                            <TextBlock Text="{x:Bind ViewModel.SelectedDayCompletedCount, Mode=OneWay}"
-                                       FontSize="24"
-                                       FontWeight="Bold"
-                                       Foreground="{StaticResource NeonLimeBrush}"
-                                       VerticalAlignment="Bottom" />
-                            <TextBlock Text="completadas"
-                                       FontSize="12"
-                                       Foreground="#88FFFFFF"
-                                       VerticalAlignment="Bottom"
-                                       Margin="0,0,0,3" />
-                        </StackPanel>
-
-                        <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
-                            <TextBlock Text="Menos" FontSize="10" Foreground="#55FFFFFF" Margin="0,0,3,0" />
-                            <Border Width="10" Height="10" CornerRadius="2" Background="#FF121217" BorderBrush="#FF24242E" BorderThickness="1" />
-                            <Border Width="10" Height="10" CornerRadius="2" Background="#4DCCFF11" />
-                            <Border Width="10" Height="10" CornerRadius="2" Background="#8CCCFF11" />
-                            <Border Width="10" Height="10" CornerRadius="2" Background="#CCCCFF11" />
-                            <Border Width="10" Height="10" CornerRadius="2" Background="#FFCCFF11" />
-                            <TextBlock Text="Más" FontSize="10" Foreground="#55FFFFFF" Margin="3,0,0,0" />
-                        </StackPanel>
-                    </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- Fila 2: Columnas Horizontales Paralelas por Categoría (Diseño Desktop Widescreen) -->
-            <ScrollViewer Grid.Row="2"
-                          HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Auto">
-                <ItemsControl ItemsSource="{x:Bind ViewModel.VisibleCategoryColumns, Mode=OneWay}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="16" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:CategoryGroupViewModel">
-                            <Border Width="310"
-                                    VerticalAlignment="Top"
-                                    Background="#B80B0B0F"
-                                    BorderBrush="#18FFFFFF"
-                                    BorderThickness="1"
-                                    CornerRadius="14"
-                                    Padding="16">
-                                <StackPanel Spacing="12">
-                                    <!-- Cabecera de Columna -->
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{x:Bind UpperName}"
-                                                   FontSize="11"
-                                                   FontWeight="Bold"
-                                                   CharacterSpacing="90"
-                                                   Foreground="{x:Bind HeaderForeground, Mode=OneWay}"
-                                                   VerticalAlignment="Center" />
-                                    </Grid>
-
-                                    <!-- Actividades de la Columna -->
-                                    <ItemsControl ItemsSource="{x:Bind Activities}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Spacing="6" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:ActivityRowViewModel">
-                                                <Border Background="#0FFFFFFF"
-                                                        BorderBrush="#12FFFFFF"
-                                                        BorderThickness="1"
-                                                        CornerRadius="9"
-                                                        Padding="10,8">
-                                                    <Grid ColumnSpacing="6">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-
-                                                        <!-- Check Instantáneo 0 ms -->
-                                                        <Button Grid.Column="0"
-                                                                HorizontalAlignment="Stretch"
-                                                                HorizontalContentAlignment="Left"
-                                                                Background="Transparent"
-                                                                BorderThickness="0"
-                                                                Padding="0"
-                                                                IsEnabled="{x:Bind CanToggle, Mode=OneWay}"
-                                                                Tag="{x:Bind}"
-                                                                Click="OnActivityToggleClick">
-                                                            <Grid ColumnSpacing="10">
-                                                                <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="Auto" />
-                                                                    <ColumnDefinition Width="*" />
-                                                                </Grid.ColumnDefinitions>
-                                                                <Border Grid.Column="0"
-                                                                        Width="18"
-                                                                        Height="18"
-                                                                        CornerRadius="5"
-                                                                        VerticalAlignment="Center"
-                                                                        Background="{x:Bind CheckIndicatorFill, Mode=OneWay}"
-                                                                        BorderBrush="{x:Bind CheckIndicatorBorder, Mode=OneWay}"
-                                                                        BorderThickness="1">
-                                                                    <TextBlock Text="✓"
-                                                                               FontSize="11"
-                                                                               FontWeight="Bold"
-                                                                               Foreground="{x:Bind CheckGlyphForeground, Mode=OneWay}"
-                                                                               HorizontalAlignment="Center"
-                                                                               VerticalAlignment="Center" />
-                                                                </Border>
-                                                                <TextBlock Grid.Column="1"
-                                                                           Text="{x:Bind Name}"
-                                                                           FontSize="14"
-                                                                           TextWrapping="Wrap"
-                                                                           VerticalAlignment="Center"
-                                                                           Foreground="{x:Bind TitleForeground, Mode=OneWay}" />
-                                                            </Grid>
-                                                        </Button>
-
-                                                        <!-- Botón para abrir el Inspector Lateral Derecho de Solo Lectura -->
-                                                        <Button Grid.Column="1"
-                                                                Content="Nota"
-                                                                Visibility="{x:Bind DetailButtonVisibility}"
-                                                                Tag="{x:Bind Model}"
-                                                                Click="OnOpenReadOnlyMarkdownClick"
-                                                                CornerRadius="6"
-                                                                Padding="8,3"
-                                                                FontSize="11"
-                                                                Background="#16FFFFFF"
-                                                                BorderBrush="#24FFFFFF"
-                                                                Foreground="#CCFFFFFF"
-                                                                VerticalAlignment="Center"
-                                                                ToolTipService.ToolTip="Abrir nota Markdown en el panel derecho (Solo lectura)" />
-
-                                                        <!-- Botón Discreto de Edición -->
-                                                        <Button Grid.Column="2"
-                                                                Content="⋯"
-                                                                Tag="{x:Bind Model}"
-                                                                Click="OnEditActivityClick"
-                                                                CornerRadius="6"
-                                                                Padding="6,2"
-                                                                FontSize="13"
-                                                                Background="Transparent"
-                                                                BorderThickness="0"
-                                                                Foreground="#66FFFFFF"
-                                                                VerticalAlignment="Center"
-                                                                ToolTipService.ToolTip="Editar actividad o archivar" />
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
-        </Grid>
-
-        <!-- ZONA 3: PANEL INSPECTOR DERECHO DE SOLO LECTURA (Estilo Split Obsidian) -->
-        <Border Grid.Column="2"
-                Width="360"
-                Visibility="{x:Bind ViewModel.InspectorVisibility, Mode=OneWay}"
-                Background="{StaticResource LiquidGlassHeaderAcrylicBrush}"
-                BorderBrush="#1AFFFFFF"
-                BorderThickness="1,0,0,0"
-                Padding="20,38,20,20">
-            <Grid RowSpacing="14">
+            <!-- ZONA 2: WORKSPACE HORIZONTAL PRINCIPAL (Sin textos explicativos) -->
+            <Grid Grid.Column="1" Padding="26,34,26,22" RowSpacing="18">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <Grid Grid.Row="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="VISTA DE SOLO LECTURA · MARKDOWN"
-                                   FontSize="10"
-                                   FontWeight="SemiBold"
-                                   CharacterSpacing="100"
-                                   Foreground="{StaticResource NeonLimeBrush}" />
-                        <TextBlock Text="{x:Bind ViewModel.InspectedActivityTitle, Mode=OneWay}"
-                                   FontSize="16"
-                                   FontWeight="Bold"
-                                   Foreground="#FFFFFFFF"
-                                   TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button Grid.Column="1"
-                            Content="✕"
-                            Click="OnCloseInspectorClick"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Foreground="#88FFFFFF"
-                            VerticalAlignment="Top" />
-                </Grid>
+                <!-- Banda Superior: Grilla Progresiva #ccff11 + Contador Minimalista -->
+                <Border Grid.Row="0"
+                        Background="#B20A0A0E"
+                        BorderBrush="#16FFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="18,14">
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="14">
-                        <Border Background="#12FFFFFF"
-                                BorderBrush="#1AFFFFFF"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                Padding="14">
-                            <TextBlock Text="{x:Bind ViewModel.InspectedActivityMarkdown, Mode=OneWay}"
-                                       FontSize="14"
-                                       LineHeight="22"
-                                       Foreground="#E6FFFFFF"
-                                       TextWrapping="Wrap"
-                                       IsTextSelectionEnabled="True" />
-                        </Border>
+                        <ScrollViewer Grid.Column="0"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      VerticalAlignment="Center">
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.GridColumns, Mode=OneWay}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="4" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:GridWeekColumnViewModel">
+                                        <ItemsControl ItemsSource="{x:Bind Days}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Vertical" Spacing="4" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:GridCellViewModel">
+                                                    <Button Width="14"
+                                                            Height="14"
+                                                            Padding="0"
+                                                            MinWidth="14"
+                                                            MinHeight="14"
+                                                            CornerRadius="3"
+                                                            Background="{x:Bind CellFillBrush, Mode=OneWay}"
+                                                            BorderBrush="{x:Bind CellBorderBrush, Mode=OneWay}"
+                                                            BorderThickness="1"
+                                                            Tag="{x:Bind}"
+                                                            Click="OnGridCellClick"
+                                                            ToolTipService.ToolTip="{x:Bind DateFormatted}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
 
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.InspectedActivityAttachments, Mode=OneWay}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="models:AttachmentItem">
-                                    <HyperlinkButton Content="{x:Bind Name}"
-                                                     NavigateUri="{x:Bind SafeUri}"
-                                                     Foreground="{StaticResource NeonLimeBrush}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
+                        <!-- Indicador Minimalista de Fecha Activa + Conteo -->
+                        <StackPanel Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Right"
+                                    Spacing="2">
+                            <TextBlock Text="{x:Bind ViewModel.SelectedDateBannerText, Mode=OneWay}"
+                                       FontSize="11"
+                                       FontWeight="Bold"
+                                       CharacterSpacing="90"
+                                       HorizontalAlignment="Right"
+                                       Foreground="#77FFFFFF" />
+                            <TextBlock Text="{x:Bind ViewModel.SelectedDayCompletedCount, Mode=OneWay}"
+                                       FontSize="28"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Right"
+                                       Foreground="{StaticResource NeonLimeBrush}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Columnas Horizontales Paralelas por Categoría -->
+                <ScrollViewer Grid.Row="1"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.VisibleCategoryColumns, Mode=OneWay}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="16" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CategoryGroupViewModel">
+                                <Border Width="310"
+                                        VerticalAlignment="Top"
+                                        Background="#B20A0A0E"
+                                        BorderBrush="#16FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="14"
+                                        Padding="16">
+                                    <StackPanel Spacing="12">
+                                        <!-- Cabecera de Columna con Solar Icon -->
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Viewbox Width="14" Height="14">
+                                                <Path Data="{x:Bind SolarIconPath}"
+                                                      Stroke="{x:Bind HeaderForeground, Mode=OneWay}"
+                                                      StrokeThickness="1.8" />
+                                            </Viewbox>
+                                            <TextBlock Text="{x:Bind UpperName}"
+                                                       FontSize="11"
+                                                       FontWeight="Bold"
+                                                       CharacterSpacing="80"
+                                                       Foreground="{x:Bind HeaderForeground, Mode=OneWay}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+
+                                        <ItemsControl ItemsSource="{x:Bind Activities}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Spacing="6" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:ActivityRowViewModel">
+                                                    <Border Background="#0CFFFFFF"
+                                                            BorderBrush="#12FFFFFF"
+                                                            BorderThickness="1"
+                                                            CornerRadius="9"
+                                                            Padding="10,8">
+                                                        <Grid ColumnSpacing="4">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+
+                                                            <Button Grid.Column="0"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    HorizontalContentAlignment="Left"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    Padding="0"
+                                                                    IsEnabled="{x:Bind CanToggle, Mode=OneWay}"
+                                                                    Tag="{x:Bind}"
+                                                                    Click="OnActivityToggleClick">
+                                                                <Grid ColumnSpacing="10">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                        <ColumnDefinition Width="*" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <Border Grid.Column="0"
+                                                                            Width="18"
+                                                                            Height="18"
+                                                                            CornerRadius="5"
+                                                                            VerticalAlignment="Center"
+                                                                            Background="{x:Bind CheckIndicatorFill, Mode=OneWay}"
+                                                                            BorderBrush="{x:Bind CheckIndicatorBorder, Mode=OneWay}"
+                                                                            BorderThickness="1">
+                                                                        <TextBlock Text="✓"
+                                                                                   FontSize="11"
+                                                                                   FontWeight="Bold"
+                                                                                   Foreground="{x:Bind CheckGlyphForeground, Mode=OneWay}"
+                                                                                   HorizontalAlignment="Center"
+                                                                                   VerticalAlignment="Center" />
+                                                                    </Border>
+                                                                    <TextBlock Grid.Column="1"
+                                                                               Text="{x:Bind Name}"
+                                                                               FontSize="13"
+                                                                               TextWrapping="Wrap"
+                                                                               VerticalAlignment="Center"
+                                                                               Foreground="{x:Bind TitleForeground, Mode=OneWay}" />
+                                                                </Grid>
+                                                            </Button>
+
+                                                            <!-- Icono Solar document-text-linear (Solo Lectura Markdown) -->
+                                                            <Button Grid.Column="1"
+                                                                    Visibility="{x:Bind DetailButtonVisibility}"
+                                                                    Tag="{x:Bind Model}"
+                                                                    Click="OnOpenReadOnlyMarkdownClick"
+                                                                    CornerRadius="6"
+                                                                    Padding="6"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    VerticalAlignment="Center">
+                                                                <Viewbox Width="14" Height="14">
+                                                                    <Path Data="M11 22H13C16.77 22 18.66 22 19.83 20.83C21 19.66 21 17.77 21 14V10C21 6.23 21 4.34 19.83 3.17C18.66 2 16.77 2 13 2H11C7.23 2 5.34 2 4.17 3.17C3 4.34 3 6.23 3 10V14C3 17.77 3 19.66 4.17 20.83C5.34 22 7.23 22 11 22Z M8 12H16 M8 8H16 M8 16H13"
+                                                                          Stroke="{StaticResource NeonLimeBrush}"
+                                                                          StrokeThickness="1.8" />
+                                                                </Viewbox>
+                                                            </Button>
+
+                                                            <!-- Icono Solar pen-new-square-linear (Editar) -->
+                                                            <Button Grid.Column="2"
+                                                                    Tag="{x:Bind Model}"
+                                                                    Click="OnEditActivityClick"
+                                                                    CornerRadius="6"
+                                                                    Padding="6"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    VerticalAlignment="Center">
+                                                                <Viewbox Width="13" Height="13">
+                                                                    <Path Data="M22 10.5V12C22 16.71 22 19.07 20.54 20.54C19.07 22 16.71 22 12 22C7.29 22 4.93 22 3.46 20.54C2 19.07 2 16.71 2 12C2 7.29 2 4.93 3.46 3.46C4.93 2 7.29 2 12 2H13.5 M17.3 2.81L21.19 6.7L12.9 14.99L8.04 15.96L9.01 11.1Z"
+                                                                          Stroke="#66FFFFFF"
+                                                                          StrokeThickness="1.8" />
+                                                                </Viewbox>
+                                                            </Button>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </ScrollViewer>
             </Grid>
-        </Border>
 
-        <!-- Barra de arrastre superior estilo Obsidian (Frameless Window) -->
+            <!-- ZONA 3: PANEL INSPECTOR DERECHO DE SOLO LECTURA -->
+            <Border Grid.Column="2"
+                    Width="350"
+                    Visibility="{x:Bind ViewModel.InspectorVisibility, Mode=OneWay}"
+                    Background="{StaticResource LiquidGlassHeaderAcrylicBrush}"
+                    BorderBrush="#16FFFFFF"
+                    BorderThickness="1,0,0,0"
+                    Padding="20,38,20,20">
+                <Grid RowSpacing="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.InspectedActivityTitle, Mode=OneWay}"
+                                   FontSize="15"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFFFF"
+                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap" />
+                        <Button Grid.Column="1"
+                                Click="OnCloseInspectorClick"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="6">
+                            <Viewbox Width="16" Height="16">
+                                <Path Data="M12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12C22 6.48 17.52 2 12 2Z M14.5 9.5L9.5 14.5 M9.5 9.5L14.5 14.5"
+                                      Stroke="#88FFFFFF"
+                                      StrokeThickness="1.8" />
+                            </Viewbox>
+                        </Button>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="12">
+                            <Border Background="#10FFFFFF"
+                                    BorderBrush="#18FFFFFF"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="14">
+                                <TextBlock Text="{x:Bind ViewModel.InspectedActivityMarkdown, Mode=OneWay}"
+                                           FontSize="13"
+                                           LineHeight="21"
+                                           Foreground="#E6FFFFFF"
+                                           TextWrapping="Wrap"
+                                           IsTextSelectionEnabled="True" />
+                            </Border>
+
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.InspectedActivityAttachments, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:AttachmentItem">
+                                        <HyperlinkButton Content="{x:Bind Name}"
+                                                         NavigateUri="{x:Bind SafeUri}"
+                                                         Foreground="{StaticResource NeonLimeBrush}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- CAPA 2: LOGIN OBLIGATORIO AL INICIAR SI NO HAY SESIÓN -->
+        <Grid Visibility="{x:Bind ViewModel.LoginOverlayVisibility, Mode=OneWay}"
+              Background="#D9050507">
+            <Border Width="340"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Background="{StaticResource LiquidGlassHeaderAcrylicBrush}"
+                    BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="18"
+                    Padding="26">
+                <StackPanel Spacing="16">
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                        <Border Width="10" Height="10" CornerRadius="5" Background="{StaticResource NeonLimeBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="LiquidC" FontSize="20" FontWeight="Bold" Foreground="#FFFFFFFF" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Viewbox Grid.Column="0" Width="16" Height="16" VerticalAlignment="Center">
+                            <Path Data="M4 4H20V20H4Z M6 8L12 12.5L18 8"
+                                  Stroke="#88FFFFFF"
+                                  StrokeThickness="1.8" />
+                        </Viewbox>
+                        <TextBox x:Name="LoginEmailBox"
+                                 Grid.Column="1"
+                                 PlaceholderText="Email"
+                                 Text="cuticraft@gmail.com" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Viewbox Grid.Column="0" Width="16" Height="16" VerticalAlignment="Center">
+                            <Path Data="M6 10V8C6 4.69 8.69 2 12 2C15.31 2 18 4.69 18 8V10 M4 10H20V22H4Z M12 14V18"
+                                  Stroke="#88FFFFFF"
+                                  StrokeThickness="1.8" />
+                        </Viewbox>
+                        <PasswordBox x:Name="LoginPasswordBox"
+                                     Grid.Column="1"
+                                     PlaceholderText="Contraseña" />
+                    </Grid>
+
+                    <TextBlock Text="{x:Bind ViewModel.LoginErrorText, Mode=OneWay}"
+                               FontSize="12"
+                               Foreground="#FFFF5555"
+                               TextWrapping="Wrap"
+                               HorizontalAlignment="Center" />
+
+                    <Button Content="Conectar"
+                            HorizontalAlignment="Stretch"
+                            Click="OnLoginSubmitClick"
+                            CornerRadius="10"
+                            Padding="0,10"
+                            FontSize="13"
+                            FontWeight="Bold"
+                            Background="{StaticResource NeonLimeBrush}"
+                            Foreground="#FF000000"
+                            BorderThickness="0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Barra de arrastre superior Frameless -->
         <Grid x:Name="AppTitleBarDragRegion"
-              Grid.ColumnSpan="3"
               Height="32"
               VerticalAlignment="Top"
               Background="Transparent" />

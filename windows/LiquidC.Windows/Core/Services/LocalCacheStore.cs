@@ -3,11 +3,6 @@ using LiquidC.Windows.Core.Models;
 
 namespace LiquidC.Windows.Core.Services;
 
-/// <summary>
-/// Almacenamiento local atómico en %LocalAppData%\LiquidC para lograr Optimistic UI (0 ms percibidos)
-/// y persistencia offline completa en Windows 11, compensando que Google.Cloud.Firestore en .NET
-/// no incluye caché de cliente móvil integrada.
-/// </summary>
 public sealed class LocalCacheStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -34,7 +29,24 @@ public sealed class LocalCacheStore
         _settingsFilePath = Path.Combine(_appDataFolder, "device_settings.json");
     }
 
-    public string AppDataFolder => _appDataFolder;
+    public async Task<LocalCacheSnapshot> ResetAndSeedCleanSnapshotAsync()
+    {
+        await _ioLock.WaitAsync();
+        try
+        {
+            if (File.Exists(_mutationsFilePath))
+            {
+                File.Delete(_mutationsFilePath);
+            }
+            var seeded = await LoadSeedDataAsync();
+            await SaveSnapshotInternalAsync(seeded);
+            return seeded;
+        }
+        finally
+        {
+            _ioLock.Release();
+        }
+    }
 
     public async Task<LocalCacheSnapshot> LoadSnapshotAsync()
     {
@@ -51,7 +63,6 @@ public sealed class LocalCacheStore
                 }
             }
 
-            // Primera ejecución: hidratar desde la semilla inicial (initial_data.json)
             var seeded = await LoadSeedDataAsync();
             await SaveSnapshotInternalAsync(seeded);
             return seeded;

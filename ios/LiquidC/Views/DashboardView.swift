@@ -1,12 +1,9 @@
 import SwiftUI
 
-/// Pantalla Principal de Uso Diario en iOS 26:
-/// - Capa 0: Fondo negro (#000000/#08080A) + Wallpaper vertical local fuertemente desenfocado y oscurecido.
-/// - Capa 1: ScrollView con la Grilla Progresiva #ccff11, Categorías filtrables, Actividades (Optimistic UI 0 ms) y Archivados.
-/// - Capa 2 (safeAreaInset superior): Barra Superior Fija en Liquid Glass que refracta el contenido en movimiento a 120 Hz.
 struct DashboardView: View {
     @StateObject private var store = FirestoreManager()
     @StateObject private var wallpaperStore = LocalWallpaperStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var readingActivity: ActivityItem?
     @State private var editingActivity: ActivityItem?
@@ -16,9 +13,11 @@ struct DashboardView: View {
     @State private var isShowingHistoryAlert = false
     @State private var showArchivedSection = false
 
+    @State private var loginEmail: String = "cuticraft@gmail.com"
+    @State private var loginPassword: String = ""
+
     var body: some View {
         ZStack {
-            // CAPA 0: Base Oscura + Wallpaper Local con Blur Real y Dimming
             Color.liquidBlack.ignoresSafeArea()
 
             if let uiImage = wallpaperStore.customImage {
@@ -32,9 +31,8 @@ struct DashboardView: View {
                 }
                 .ignoresSafeArea()
             } else {
-                // Textura ambiental sutil predeterminada si aún no se eligió foto
                 RadialGradient(
-                    colors: [Color.neonLime.opacity(0.11), Color.liquidDeepSurface, Color.liquidBlack],
+                    colors: [Color.neonLime.opacity(0.10), Color.liquidDeepSurface, Color.liquidBlack],
                     center: .topLeading,
                     startRadius: 20,
                     endRadius: 520
@@ -46,34 +44,41 @@ struct DashboardView: View {
                 .opacity(wallpaperStore.dimmingOpacity)
                 .ignoresSafeArea()
 
-            // CAPA 1: Contenido Scrolleable que pasa por debajo de la Barra Superior Liquid Glass
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 18) {
-                    ProgressiveGitHubGridView(store: store) { pastDate in
-                        inspectedHistoryDate = pastDate
-                        isShowingHistoryAlert = true
-                    }
+            if store.isLoggedIn {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        ProgressiveGitHubGridView(store: store) { pastDate in
+                            inspectedHistoryDate = pastDate
+                            isShowingHistoryAlert = true
+                        }
 
-                    ForEach(store.activeCategories) { category in
-                        categorySection(for: category)
-                    }
+                        ForEach(store.activeCategories) { category in
+                            categorySection(for: category)
+                        }
 
-                    archivedSection
+                        archivedSection
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 40)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 40)
-            }
-            // CAPA 2: Barra Superior Fija Protagonista en Liquid Glass
-            .safeAreaInset(edge: .top, spacing: 0) {
-                LiquidGlassTopBar(
-                    store: store,
-                    onOpenNewActivity: { isCreatingNewActivity = true },
-                    onOpenSettings: { isShowingSettings = true }
-                )
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    LiquidGlassTopBar(
+                        store: store,
+                        onOpenNewActivity: { isCreatingNewActivity = true },
+                        onOpenSettings: { isShowingSettings = true }
+                    )
+                }
+            } else {
+                mandatoryLoginOverlay
             }
         }
         .preferredColorScheme(.dark)
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active && store.isLoggedIn {
+                store.forceSyncNow()
+            }
+        }
         .sheet(item: $readingActivity) { act in
             MarkdownReaderSheet(activity: act)
         }
@@ -86,22 +91,81 @@ struct DashboardView: View {
         .sheet(isPresented: $isShowingSettings) {
             AuthSettingsSheet(store: store, wallpaperStore: wallpaperStore)
         }
-        .alert("Historial (Solo Lectura)", isPresented: $isShowingHistoryAlert) {
-            Button("Volver a Hoy") {
+        .alert(
+            inspectedHistoryDate.map { LogicalDateService.isoDateString(from: $0) } ?? "",
+            isPresented: $isShowingHistoryAlert
+        ) {
+            Button("Hoy") {
                 store.selectedDate = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
             }
-            Button("Cerrar", role: .cancel) {}
+            Button("OK", role: .cancel) {}
         } message: {
             if let date = inspectedHistoryDate {
                 let names = store.completedActivityNames(on: date)
-                let iso = LogicalDateService.isoDateString(from: date)
-                if names.isEmpty {
-                    Text("\(iso): Sin actividades registradas.")
-                } else {
-                    Text("\(iso):\n• " + names.joined(separator: "\n• "))
-                }
+                Text(names.isEmpty ? "—" : "• " + names.joined(separator: "\n• "))
             }
         }
+    }
+
+    private var mandatoryLoginOverlay: some View {
+        VStack(spacing: 20) {
+            HStack(spacing: 9) {
+                Circle()
+                    .fill(Color.neonLime)
+                    .frame(width: 9, height: 9)
+                Text("LiquidC")
+                    .font(.system(size: 21, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+            }
+
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    SolarIcon(kind: .mail, size: 16, color: .white.opacity(0.6))
+                    TextField("Email", text: $loginEmail)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.emailAddress)
+                        .foregroundStyle(.white)
+                }
+                .padding(13)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+
+                HStack(spacing: 10) {
+                    SolarIcon(kind: .lock, size: 16, color: .white.opacity(0.6))
+                    SecureField("Contraseña", text: $loginPassword)
+                        .foregroundStyle(.white)
+                }
+                .padding(13)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            }
+
+            if !store.loginErrorText.isEmpty {
+                Text(store.loginErrorText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
+
+            Button {
+                Task {
+                    await store.login(email: loginEmail, password: loginPassword)
+                }
+            } label: {
+                Text("Conectar")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(Color.neonLime, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .padding(26)
+        .frame(maxWidth: 340)
+        .background(Color.liquidCardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        )
+        .padding(.horizontal, 24)
     }
 
     @ViewBuilder
@@ -112,26 +176,26 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
                 UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-                withAnimation(.snappy(duration: 0.22)) {
+                withAnimation(.snappy(duration: 0.2)) {
                     store.toggleCategoryFilter(category.id)
                 }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    SolarIcon(
+                        kind: SolarIconKind.forCategory(category.id),
+                        size: 14,
+                        color: isFiltered ? .neonLime : .white.opacity(0.65)
+                    )
                     Text(category.name.uppercased())
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                         .tracking(0.8)
-                        .foregroundStyle(isFiltered ? Color.neonLime : Color.white.opacity(0.68))
-
-                    Text("• Filtrar grilla")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(isFiltered ? Color.neonLime : Color.white.opacity(0.35))
-
+                        .foregroundStyle(isFiltered ? Color.neonLime : Color.white.opacity(0.65))
                     Spacer()
                 }
             }
             .buttonStyle(.plain)
 
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
                 ForEach(items) { activity in
                     activityRow(for: activity)
                 }
@@ -149,34 +213,33 @@ struct DashboardView: View {
     private func activityRow(for activity: ActivityItem) -> some View {
         let isDone = store.isCompleted(activity.id, on: store.selectedDate)
 
-        HStack(spacing: 10) {
-            // Toque principal: Marca o desmarca en 0 ms (Optimistic UI) si es Hoy o Ayer
+        HStack(spacing: 8) {
             Button {
                 guard store.isSelectedDateEditable else { return }
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                withAnimation(.snappy(duration: 0.16)) {
+                withAnimation(.snappy(duration: 0.15)) {
                     store.toggleActivity(activity.id)
                 }
             } label: {
                 HStack(spacing: 12) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(isDone ? Color.neonLime : Color.white.opacity(0.06))
-                            .frame(width: 24, height: 24)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isDone ? Color.neonLime : Color.white.opacity(0.05))
+                            .frame(width: 22, height: 22)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .stroke(isDone ? Color.neonLime : Color.white.opacity(0.22), lineWidth: 1.4)
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .stroke(isDone ? Color.neonLime : Color.white.opacity(0.20), lineWidth: 1.3)
                             )
 
                         if isDone {
                             Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .heavy))
+                                .font(.system(size: 11, weight: .heavy))
                                 .foregroundStyle(.black)
                         }
                     }
 
                     Text(activity.name)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(isDone ? Color.neonLime : .white)
                         .multilineTextAlignment(.leading)
 
@@ -187,34 +250,27 @@ struct DashboardView: View {
             .buttonStyle(.plain)
             .disabled(!store.isSelectedDateEditable)
 
-            // Botón discreto de Detalle Markdown (SOLO LECTURA)
             if activity.effectiveHasDetail {
                 Button {
                     readingActivity = activity
                 } label: {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .padding(8)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                    SolarIcon(kind: .documentText, size: 15, color: .neonLime)
+                        .padding(7)
                 }
                 .buttonStyle(.plain)
             }
 
-            // Botón discreto de Edición / Archivar (separado del visor de lectura)
             Button {
                 editingActivity = activity
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(8)
+                SolarIcon(kind: .penSquare, size: 14, color: .white.opacity(0.42))
+                    .padding(7)
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .padding(.vertical, 9)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     @ViewBuilder
@@ -225,7 +281,7 @@ struct DashboardView: View {
                     ForEach(store.archivedActivities) { archived in
                         HStack {
                             Text(archived.name)
-                                .font(.system(size: 14))
+                                .font(.system(size: 13))
                                 .foregroundStyle(.white.opacity(0.55))
                             Spacer()
                             Button("Reactivar") {
@@ -234,14 +290,17 @@ struct DashboardView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Color.neonLime)
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 5)
                     }
                 }
-                .padding(.top, 8)
+                .padding(.top, 6)
             } label: {
-                Text("Actividades Archivadas (\(store.archivedActivities.count)) · Historial intacto")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                HStack(spacing: 7) {
+                    SolarIcon(kind: .archive, size: 14, color: .white.opacity(0.5))
+                    Text("\(store.archivedActivities.count)")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
             }
             .padding(14)
             .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 16))

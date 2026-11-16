@@ -41,7 +41,7 @@ public sealed class AttachmentItem
     public string Url { get; set; } = string.Empty;
 
     [JsonPropertyName("type")]
-    public string Type { get; set; } = "pdf"; // "pdf" | "image"
+    public string Type { get; set; } = "pdf";
 
     [JsonIgnore]
     public Uri? SafeUri => Uri.TryCreate(Url, UriKind.Absolute, out var u) ? u : null;
@@ -83,10 +83,10 @@ public sealed class ActivityItem
 public sealed class MonthlyActivityLog
 {
     [JsonPropertyName("yearMonth")]
-    public string YearMonth { get; set; } = string.Empty; // "YYYY-MM"
+    public string YearMonth { get; set; } = string.Empty;
 
     [JsonPropertyName("days")]
-    public Dictionary<string, List<string>> Days { get; set; } = []; // "01".."31" -> [activityId, ...]
+    public Dictionary<string, List<string>> Days { get; set; } = [];
 
     [JsonPropertyName("updatedAt")]
     public string UpdatedAt { get; set; } = DateTime.UtcNow.ToString("O");
@@ -150,6 +150,9 @@ public sealed class OfflineMutation
 
 public sealed class LocalDeviceSettings
 {
+    [JsonPropertyName("sessionVersion")]
+    public string SessionVersion { get; set; } = string.Empty;
+
     [JsonPropertyName("firebaseProjectId")]
     public string FirebaseProjectId { get; set; } = "liquidc-cuni";
 
@@ -160,7 +163,7 @@ public sealed class LocalDeviceSettings
     public string FirebaseStorageBucket { get; set; } = "liquidc-cuni.firebasestorage.app";
 
     [JsonPropertyName("userEmail")]
-    public string UserEmail { get; set; } = "cuticraft@gmail.com";
+    public string UserEmail { get; set; } = string.Empty;
 
     [JsonPropertyName("userUid")]
     public string UserUid { get; set; } = string.Empty;
@@ -173,7 +176,4 @@ public sealed class LocalDeviceSettings
 
     [JsonPropertyName("wallpaperDimming")]
     public double WallpaperDimming { get; set; } = 0.78;
-
-    [JsonPropertyName("isCompactMode")]
-    public bool IsCompactMode { get; set; }
 }

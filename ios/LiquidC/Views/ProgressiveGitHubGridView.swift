@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Grilla de Actividad Progresiva estilo GitHub en #ccff11:
-/// - Arranca mostrando un bloque compacto de 2 semanas (14 días) desde firstUseDate.
-/// - Crece dinámicamente semana a semana hasta alcanzar los 365 días.
-/// - Permite filtrar por categoría y tocar días pasados en modo solo lectura.
 struct ProgressiveGitHubGridView: View {
     @ObservedObject var store: FirestoreManager
     let onInspectReadOnlyDay: (Date) -> Void
@@ -15,44 +11,34 @@ struct ProgressiveGitHubGridView: View {
         )
     }
 
-    private var activeFilterCategoryName: String? {
-        guard let id = store.activeCategoryFilterId else { return nil }
-        return store.categories.first(where: { $0.id == id })?.name
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("CONSTANCIA PROGRESIVA")
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(1.1)
-                        .foregroundStyle(.white.opacity(0.58))
-
-                    Text(statusSubtitle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(store.isOnline ? Color.neonLime : Color.orange)
+                        .frame(width: 6, height: 6)
+                    Text(store.syncStatusText)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
                 }
 
                 Spacer()
 
-                if let filterName = activeFilterCategoryName {
+                if store.activeCategoryFilterId != nil {
                     Button {
                         withAnimation(.snappy) {
                             store.toggleCategoryFilter(nil)
                         }
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(filterName)
-                            Image(systemName: "xmark.circle.fill")
-                        }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.neonLime)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.neonLime.opacity(0.14), in: Capsule())
-                        .overlay(Capsule().stroke(Color.neonLime.opacity(0.45), lineWidth: 1))
+                        SolarIcon(kind: .closeCircle, size: 15, color: .neonLime)
                     }
+                }
+
+                Button {
+                    store.forceSyncNow()
+                } label: {
+                    SolarIcon(kind: .refresh, size: 14, color: .white.opacity(0.65))
                 }
             }
 
@@ -68,34 +54,12 @@ struct ProgressiveGitHubGridView: View {
                 }
                 .padding(.vertical, 2)
             }
-
-            HStack {
-                Text(store.syncStatusText)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.48))
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Text("Menos")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.45))
-                    ForEach([0, 1, 2, 3, 4], id: \.self) { level in
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(neonCellColor(for: level, isFuture: false))
-                            .frame(width: 10, height: 10)
-                    }
-                    Text("Más")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.45))
-                }
-            }
         }
-        .padding(18)
+        .padding(16)
         .background(Color.liquidCardSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.white.opacity(0.09), lineWidth: 1)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -109,7 +73,7 @@ struct ProgressiveGitHubGridView: View {
         Button {
             guard !isFuture else { return }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation(.snappy(duration: 0.18)) {
+            withAnimation(.snappy(duration: 0.16)) {
                 store.selectedDate = date
             }
             if !LogicalDateService.isEditable(date, rolloverHour: store.config.dayRolloverHour) {
@@ -122,7 +86,7 @@ struct ProgressiveGitHubGridView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .stroke(
-                            isSelected ? Color.neonLime : Color.white.opacity(isFuture ? 0.03 : 0.08),
+                            isSelected ? Color.neonLime : Color.white.opacity(isFuture ? 0.03 : 0.07),
                             lineWidth: isSelected ? 1.5 : 0.8
                         )
                 )
@@ -147,13 +111,5 @@ struct ProgressiveGitHubGridView: View {
         default:
             return Color.neonLime
         }
-    }
-
-    private var statusSubtitle: String {
-        let iso = LogicalDateService.isoDateString(from: store.selectedDate)
-        if store.isSelectedDateEditable {
-            return "Fecha activa: \(iso) · Editable (Corte 04:00 AM)"
-        }
-        return "Historial: \(iso) · Solo lectura"
     }
 }

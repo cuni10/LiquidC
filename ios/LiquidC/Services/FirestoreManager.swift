@@ -1,14 +1,23 @@
 import Foundation
 import SwiftUI
-@preconcurrency import FirebaseCore
-@preconcurrency import FirebaseAuth
-@preconcurrency import FirebaseFirestore
-@preconcurrency import FirebaseStorage
 
-/// Gestor centralizado de estado Optimistic UI (0 ms percibidos) y sincronización
-/// en tiempo real con Cloud Firestore (SDK v13.2.0 vía SPM) y Firebase Storage.
+/// Motor de sincronización Cloud Firestore 100% nativo sobre URLSession (REST v1 + Transformaciones Atómicas).
+/// Soluciona el bloqueo de Keychain (-34018 errSecMissingEntitlement) en apps instaladas mediante SideStore,
+/// usando exactamente el mismo protocolo JSON que el cliente de Windows 11.
 @MainActor
 final class FirestoreManager: ObservableObject {
+    static let sessionVersionKey = "liquidc.session.version.v2"
+    static let currentSessionVersion = "v2_manual_auth"
+    static let projectId = "liquidc-cuni"
+    static let apiKey = "AIzaSyDOK-AFdV2ao-YAN7IpCwNVAFrCEHfkPu0"
+    static let storageBucket = "liquidc-cuni.firebasestorage.app"
+
+    @Published var isLoggedIn: Bool = false
+    @Published var loginErrorText: String = ""
+    @Published var isOnline: Bool = false
+    @Published var syncStatusText: String = "Offline"
+    @Published var currentUserEmail: String = "cuticraft@gmail.com"
+
     @Published var config: UserConfig
     @Published var categories: [CategoryItem]
     @Published var activities: [ActivityItem]
@@ -16,17 +25,20 @@ final class FirestoreManager: ObservableObject {
 
     @Published var selectedDate: Date
     @Published var activeCategoryFilterId: String? = nil
-    @Published var syncStatusText: String = "Caché local activa (0 ms)"
-    @Published var currentUserEmail: String? = nil
 
-    private var categoriesListener: ListenerRegistration?
-    private var activitiesListener: ListenerRegistration?
-    private var logsListener: ListenerRegistration?
+    private var currentIdToken: String?
+    private var currentUid: String?
+    private var tokenExpiresAt: Date = .distantPast
+    private var pollTask: Task<Void, Never>?
     private let localCacheURL: URL
+
+    private let refreshTokenKey = "liquidc.auth.refreshToken.v2"
+    private let uidKey = "liquidc.auth.uid.v2"
+    private let emailKey = "liquidc.auth.email.v2"
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        self.localCacheURL = docs.appendingPathComponent("liquidc_local_snapshot.json")
+        self.localCacheURL = docs.appendingPathComponent("liquidc_local_snapshot_v2.json")
 
         let today = LogicalDateService.logicalToday()
         self.selectedDate = today
@@ -39,8 +51,9 @@ final class FirestoreManager: ObservableObject {
         self.activities = InitialSeedData.defaultActivities
         self.monthlyLogs = [:]
 
-        loadLocalSnapshot()
-        configureFirebaseIfAvailable()
+        Task {
+            await initializeSessionOrReset()
+        }
     }
 
     var isSelectedDateEditable: Bool {
@@ -96,7 +109,126 @@ final class FirestoreManager: ObservableObject {
         }
     }
 
-    // MARK: - Optimistic UI Toggle (0 ms percibidos + escritura atómica ArrayUnion/ArrayRemove)
+    // MARK: - Inicio de Sesión Obligatorio y Reset Limpio (v2)
+    private func initializeSessionOrReset() async {
+        let savedVersion = UserDefaults.standard.string(forKey: Self.sessionVersionKey)
+        guard savedVersion == Self.currentSessionVersion,
+              let savedRefresh = UserDefaults.standard.string(forKey: refreshTokenKey),
+              !savedRefresh.isEmpty else {
+            resetLocalDatabaseToSeed()
+            isLoggedIn = false
+            return
+        }
+
+        if let savedEmail = UserDefaults.standard.string(forKey: emailKey), !savedEmail.isEmpty {
+            currentUserEmail = savedEmail
+        }
+
+        loadLocalSnapshot()
+        let ok = await refreshIdToken(using: savedRefresh)
+        if ok {
+            isLoggedIn = true
+            await pullRemoteChanges(seedIfEmpty: true)
+            startPollingLoop()
+        } else {
+            resetLocalDatabaseToSeed()
+            isLoggedIn = false
+        }
+    }
+
+    func login(email: String, password: String) async {
+        loginErrorText = ""
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanEmail.isEmpty, !password.isEmpty else {
+            loginErrorText = "Ingresá email y contraseña."
+            return
+        }
+
+        do {
+            let signInURL = URL(string: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=\(Self.apiKey)")!
+            let signUpURL = URL(string: "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=\(Self.apiKey)")!
+            let payload: [String: Any] = [
+                "email": cleanEmail,
+                "password": password,
+                "returnSecureToken": true
+            ]
+            let bodyData = try JSONSerialization.data(withJSONObject: payload)
+
+            var req = URLRequest(url: signInURL)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = bodyData
+
+            var (data, resp) = try await URLSession.shared.data(for: req)
+            if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+                var upReq = URLRequest(url: signUpURL)
+                upReq.httpMethod = "POST"
+                upReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                upReq.httpBody = bodyData
+                (data, resp) = try await URLSession.shared.data(for: upReq)
+            }
+
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let idToken = json["idToken"] as? String,
+                  let refreshToken = json["refreshToken"] as? String,
+                  let localId = json["localId"] as? String else {
+                loginErrorText = "Credenciales inválidas."
+                return
+            }
+
+            self.currentIdToken = idToken
+            self.currentUid = localId
+            self.currentUserEmail = cleanEmail
+            self.tokenExpiresAt = Date().addingTimeInterval(3300)
+
+            UserDefaults.standard.set(Self.currentSessionVersion, forKey: Self.sessionVersionKey)
+            UserDefaults.standard.set(refreshToken, forKey: refreshTokenKey)
+            UserDefaults.standard.set(localId, forKey: uidKey)
+            UserDefaults.standard.set(cleanEmail, forKey: emailKey)
+
+            resetLocalDatabaseToSeed()
+            self.isLoggedIn = true
+
+            await pullRemoteChanges(seedIfEmpty: true)
+            startPollingLoop()
+        } catch {
+            loginErrorText = error.localizedDescription
+        }
+    }
+
+    func logoutAndReset() {
+        pollTask?.cancel()
+        pollTask = nil
+        currentIdToken = nil
+        currentUid = nil
+        isOnline = false
+        syncStatusText = "Offline"
+
+        UserDefaults.standard.removeObject(forKey: Self.sessionVersionKey)
+        UserDefaults.standard.removeObject(forKey: refreshTokenKey)
+        UserDefaults.standard.removeObject(forKey: uidKey)
+
+        resetLocalDatabaseToSeed()
+        isLoggedIn = false
+    }
+
+    private func resetLocalDatabaseToSeed() {
+        try? FileManager.default.removeItem(at: localCacheURL)
+        let today = LogicalDateService.logicalToday()
+        self.selectedDate = today
+        self.config = UserConfig(
+            firstUseDate: LogicalDateService.isoDateString(from: today),
+            dayRolloverHour: LogicalDateService.defaultRolloverHour,
+            updatedAt: ISO8601DateFormatter().string(from: Date())
+        )
+        self.categories = InitialSeedData.defaultCategories
+        self.activities = InitialSeedData.defaultActivities
+        self.monthlyLogs = [:]
+        saveLocalSnapshot()
+    }
+
+    // MARK: - Toggle Diario Optimista (0 ms + Escritura Atómica REST commit)
     func toggleActivity(_ activityId: String) {
         guard isSelectedDateEditable else { return }
 
@@ -125,25 +257,56 @@ final class FirestoreManager: ObservableObject {
         monthlyLogs[ym] = log
         saveLocalSnapshot()
 
-        // Sincronización en segundo plano con Firestore usando FieldValue.arrayUnion / arrayRemove
-        guard FirebaseApp.app() != nil, let uid = Auth.auth().currentUser?.uid else { return }
-        let docRef = Firestore.firestore()
-            .collection("users").document(uid)
-            .collection("activity_logs").document(docId)
-
-        let atomicFieldOp: Any = isNowCompleted
-            ? FieldValue.arrayUnion([activityId])
-            : FieldValue.arrayRemove([activityId])
-
-        docRef.setData([
-            "yearMonth": ym,
-            "days": [dk: atomicFieldOp],
-            "lastModifiedBy": "iOS 26",
-            "updatedAt": log.updatedAt
-        ], merge: true)
+        Task {
+            await pushAtomicDayToggle(yearMonth: ym, docId: docId, dayKey: dk, activityId: activityId, isCompleted: isNowCompleted)
+            await pullRemoteChanges(seedIfEmpty: false)
+        }
     }
 
-    // MARK: - ABM de Actividades, Categorías y Soft Delete
+    func forceSyncNow() {
+        Task {
+            await pullRemoteChanges(seedIfEmpty: true)
+        }
+    }
+
+    private func pushAtomicDayToggle(yearMonth: String, docId: String, dayKey: String, activityId: String, isCompleted: Bool) async {
+        guard let token = await validIdToken(), let uid = currentUid else { return }
+        let commitURL = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents:commit")!
+        let docName = "projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activity_logs/\(docId)"
+        let transformKey = isCompleted ? "appendMissingElements" : "removeAllFromArray"
+
+        let payload: [String: Any] = [
+            "writes": [
+                [
+                    "update": [
+                        "name": docName,
+                        "fields": [
+                            "yearMonth": ["stringValue": yearMonth],
+                            "lastModifiedBy": ["stringValue": "iOS"],
+                            "updatedAt": ["stringValue": ISO8601DateFormatter().string(from: Date())]
+                        ]
+                    ],
+                    "updateMask": [
+                        "fieldPaths": ["yearMonth", "lastModifiedBy", "updatedAt"]
+                    ],
+                    "updateTransforms": [
+                        [
+                            "fieldPath": "days.`\(dayKey)`",
+                            transformKey: [
+                                "values": [
+                                    ["stringValue": activityId]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+
+        _ = try? await sendJSONRequest(url: commitURL, method: "POST", token: token, payload: payload)
+    }
+
+    // MARK: - ABM de Actividades y Categorías
     func saveActivity(
         existingId: String?,
         name: String,
@@ -186,7 +349,9 @@ final class FirestoreManager: ObservableObject {
         }
 
         saveLocalSnapshot()
-        pushActivityToFirestore(target)
+        Task {
+            await upsertRemoteActivity(target)
+        }
     }
 
     func setActivityArchived(_ activityId: String, isArchived: Bool) {
@@ -196,7 +361,9 @@ final class FirestoreManager: ObservableObject {
         let target = activities[idx]
 
         saveLocalSnapshot()
-        pushActivityToFirestore(target)
+        Task {
+            await upsertRemoteActivity(target)
+        }
     }
 
     func createCategory(name: String) {
@@ -214,228 +381,335 @@ final class FirestoreManager: ObservableObject {
         categories.append(cat)
         saveLocalSnapshot()
 
-        guard FirebaseApp.app() != nil, let uid = Auth.auth().currentUser?.uid else { return }
-        Firestore.firestore()
-            .collection("users").document(uid)
-            .collection("categories").document(cat.id)
-            .setData([
-                "id": cat.id,
-                "name": cat.name,
-                "order": cat.order,
-                "isArchived": cat.isArchived,
-                "createdAt": cat.createdAt
-            ], merge: true)
+        Task {
+            await upsertRemoteCategory(cat)
+        }
     }
 
-    // MARK: - Subida de Archivos Adjuntos a Firebase Storage (5 GB Spark Plan)
     func uploadAttachment(activityId: String, fileName: String, data: Data, contentType: String) async throws -> AttachmentItem {
-        guard FirebaseApp.app() != nil, let uid = Auth.auth().currentUser?.uid else {
-            throw NSError(domain: "LiquidC", code: 401, userInfo: [NSLocalizedDescriptionKey: "Iniciá sesión en Firebase primero."])
+        guard let token = await validIdToken(), let uid = currentUid else {
+            throw NSError(domain: "LiquidC", code: 401, userInfo: [NSLocalizedDescriptionKey: "Sin sesión."])
         }
 
-        let storageRef = Storage.storage().reference()
-            .child("users/\(uid)/attachments/\(activityId)/\(fileName)")
+        let objectPath = "users/\(uid)/attachments/\(activityId)/\(fileName)"
+        let encodedPath = objectPath.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? objectPath
+        let url = URL(string: "https://firebasestorage.googleapis.com/v0/b/\(Self.storageBucket)/o?uploadType=media&name=\(encodedPath)")!
 
-        let metadata = StorageMetadata()
-        metadata.contentType = contentType
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        req.httpBody = data
 
-        _ = try await storageRef.putDataAsync(data, metadata: metadata)
-        let downloadURL = try await storageRef.downloadURL()
+        let (respData, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "LiquidC", code: 500, userInfo: [NSLocalizedDescriptionKey: "Error al subir a Storage."])
+        }
+
+        let json = (try? JSONSerialization.jsonObject(with: respData) as? [String: Any]) ?? [:]
+        let dlToken = json["downloadTokens"] as? String ?? ""
+        let dlURL = dlToken.isEmpty
+            ? "https://firebasestorage.googleapis.com/v0/b/\(Self.storageBucket)/o/\(encodedPath)?alt=media"
+            : "https://firebasestorage.googleapis.com/v0/b/\(Self.storageBucket)/o/\(encodedPath)?alt=media&token=\(dlToken)"
 
         let type = fileName.lowercased().hasSuffix(".pdf") ? "pdf" : "image"
-        return AttachmentItem(name: fileName, url: downloadURL.absoluteString, type: type)
+        return AttachmentItem(name: fileName, url: dlURL, type: type)
     }
 
-    // MARK: - Firebase Auth & Listeners onSnapshot
-    func signIn(email: String, password: String) async throws {
-        if FirebaseApp.app() == nil {
-            FirebaseApp.configure()
-        }
-        do {
-            let result = try await Auth.auth().signIn(withEmail: email, password: password)
-            currentUserEmail = result.user.email
-            startRealtimeListeners(uid: result.user.uid)
-        } catch {
-            let created = try await Auth.auth().createUser(withEmail: email, password: password)
-            currentUserEmail = created.user.email
-            startRealtimeListeners(uid: created.user.uid)
-        }
-    }
-
-    private func configureFirebaseIfAvailable() {
-        guard Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else {
-            syncStatusText = "Modo Local (GoogleService-Info.plist pendiente)"
+    // MARK: - Pull y Seed sobre Firestore REST v1
+    private func pullRemoteChanges(seedIfEmpty: Bool) async {
+        let start = Date()
+        guard let token = await validIdToken(), let uid = currentUid else {
+            isOnline = false
+            syncStatusText = "Offline"
             return
         }
 
-        if FirebaseApp.app() == nil {
-            FirebaseApp.configure()
-        }
+        let baseURL = "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
 
-        let settings = Firestore.firestore().settings
-        settings.cacheSettings = PersistentCacheSettings()
-        Firestore.firestore().settings = settings
-
-        if let user = Auth.auth().currentUser {
-            currentUserEmail = user.email
-            startRealtimeListeners(uid: user.uid)
-        } else {
-            syncStatusText = "Conectando a liquidc-cuni..."
-            Task { @MainActor in
-                do {
-                    try await self.signIn(email: "sync@liquidc.local", password: "LiquidC_Sync_2026!#99")
-                } catch {
-                    self.syncStatusText = "Error Auth: \(error.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    private func startRealtimeListeners(uid: String) {
-        categoriesListener?.remove()
-        activitiesListener?.remove()
-        logsListener?.remove()
-
-        let userRoot = Firestore.firestore().collection("users").document(uid)
-
-        categoriesListener = userRoot.collection("categories").addSnapshotListener { [weak self] snapshot, _ in
-            guard let self, let docs = snapshot?.documents else { return }
-            Task { @MainActor in
-                if docs.isEmpty {
-                    self.seedInitialFirestoreData(userRoot: userRoot)
-                    return
-                }
-                let parsed: [CategoryItem] = docs.compactMap { doc in
-                    let d = doc.data()
-                    return CategoryItem(
-                        id: d["id"] as? String ?? doc.documentID,
-                        name: d["name"] as? String ?? "",
-                        order: d["order"] as? Int ?? 1,
-                        isArchived: d["isArchived"] as? Bool ?? false,
-                        createdAt: d["createdAt"] as? String ?? ""
-                    )
-                }
+        do {
+            // 1. Categorías
+            if let catsJSON = try? await getJSON(url: URL(string: "\(baseURL)/categories?pageSize=100")!, token: token),
+               let docs = catsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
+                let parsed = parseCategories(docs)
                 if !parsed.isEmpty {
                     self.categories = parsed.sorted { $0.order < $1.order }
-                    self.saveLocalSnapshot()
+                }
+            } else if seedIfEmpty {
+                await seedInitialData(uid: uid, token: token)
+            }
+
+            // 2. Actividades
+            if let actsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activities?pageSize=200")!, token: token),
+               let docs = actsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
+                let parsed = parseActivities(docs)
+                if !parsed.isEmpty {
+                    self.activities = parsed.sorted { $0.order < $1.order }
                 }
             }
+
+            // 3. Registros Mensuales
+            var latestOrigin = "Cloud"
+            if let logsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activity_logs?pageSize=24")!, token: token),
+               let docs = logsJSON["documents"] as? [[String: Any]] {
+                let (parsedLogs, origin) = parseMonthlyLogs(docs)
+                self.monthlyLogs = parsedLogs
+                if !origin.isEmpty {
+                    latestOrigin = origin
+                }
+            } else {
+                self.monthlyLogs = [:]
+            }
+
+            saveLocalSnapshot()
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            self.isOnline = true
+            self.syncStatusText = "\(latestOrigin) · \(ms)ms"
+        }
+    }
+
+    private func seedInitialData(uid: String, token: String) async {
+        for cat in categories {
+            await upsertRemoteCategory(cat)
+        }
+        for act in activities {
+            await upsertRemoteActivity(act)
+        }
+    }
+
+    private func upsertRemoteCategory(_ cat: CategoryItem) async {
+        guard let token = await validIdToken(), let uid = currentUid else { return }
+        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/categories/\(cat.id)")!
+        let payload: [String: Any] = [
+            "fields": [
+                "id": ["stringValue": cat.id],
+                "name": ["stringValue": cat.name],
+                "order": ["integerValue": "\(cat.order)"],
+                "isArchived": ["booleanValue": cat.isArchived],
+                "createdAt": ["stringValue": cat.createdAt]
+            ]
+        ]
+        _ = try? await sendJSONRequest(url: url, method: "PATCH", token: token, payload: payload)
+    }
+
+    private func upsertRemoteActivity(_ act: ActivityItem) async {
+        guard let token = await validIdToken(), let uid = currentUid else { return }
+        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activities/\(act.id)")!
+        let attValues: [[String: Any]] = act.attachments.map { a in
+            [
+                "mapValue": [
+                    "fields": [
+                        "name": ["stringValue": a.name],
+                        "url": ["stringValue": a.url],
+                        "type": ["stringValue": a.type]
+                    ]
+                ]
+            ]
         }
 
-        activitiesListener = userRoot.collection("activities").addSnapshotListener { [weak self] snapshot, _ in
-            guard let self, let docs = snapshot?.documents, !docs.isEmpty else { return }
-            Task { @MainActor in
-                let parsed: [ActivityItem] = docs.compactMap { doc in
-                    let d = doc.data()
-                    let rawAtt = d["attachments"] as? [[String: Any]] ?? []
-                    let attachments = rawAtt.map { item in
-                        AttachmentItem(
-                            name: item["name"] as? String ?? "",
-                            url: item["url"] as? String ?? "",
-                            type: item["type"] as? String ?? "pdf"
+        var fields: [String: Any] = [
+            "id": ["stringValue": act.id],
+            "categoryId": ["stringValue": act.categoryId],
+            "name": ["stringValue": act.name],
+            "order": ["integerValue": "\(act.order)"],
+            "hasDetail": ["booleanValue": act.hasDetail],
+            "markdownContent": ["stringValue": act.markdownContent],
+            "attachments": ["arrayValue": ["values": attValues]],
+            "isArchived": ["booleanValue": act.isArchived],
+            "createdAt": ["stringValue": act.createdAt],
+            "lastModifiedBy": ["stringValue": "iOS"]
+        ]
+        if let archivedAt = act.archivedAt {
+            fields["archivedAt"] = ["stringValue": archivedAt]
+        }
+
+        _ = try? await sendJSONRequest(url: url, method: "PATCH", token: token, payload: ["fields": fields])
+    }
+
+    private func parseCategories(_ docs: [[String: Any]]) -> [CategoryItem] {
+        docs.compactMap { doc in
+            guard let f = doc["fields"] as? [String: Any] else { return nil }
+            let docId = extractDocId(doc)
+            return CategoryItem(
+                id: stringField(f, "id", fallback: docId),
+                name: stringField(f, "name", fallback: ""),
+                order: intField(f, "order", fallback: 1),
+                isArchived: boolField(f, "isArchived", fallback: false),
+                createdAt: stringField(f, "createdAt", fallback: "")
+            )
+        }
+    }
+
+    private func parseActivities(_ docs: [[String: Any]]) -> [ActivityItem] {
+        docs.compactMap { doc in
+            guard let f = doc["fields"] as? [String: Any] else { return nil }
+            let docId = extractDocId(doc)
+            var attachments: [AttachmentItem] = []
+            if let attProp = f["attachments"] as? [String: Any],
+               let arrVal = attProp["arrayValue"] as? [String: Any],
+               let vals = arrVal["values"] as? [[String: Any]] {
+                for v in vals {
+                    if let mv = v["mapValue"] as? [String: Any],
+                       let af = mv["fields"] as? [String: Any] {
+                        attachments.append(
+                            AttachmentItem(
+                                name: stringField(af, "name", fallback: ""),
+                                url: stringField(af, "url", fallback: ""),
+                                type: stringField(af, "type", fallback: "pdf")
+                            )
                         )
                     }
-                    return ActivityItem(
-                        id: d["id"] as? String ?? doc.documentID,
-                        categoryId: d["categoryId"] as? String ?? "",
-                        name: d["name"] as? String ?? "",
-                        order: d["order"] as? Int ?? 1,
-                        hasDetail: d["hasDetail"] as? Bool ?? false,
-                        markdownContent: d["markdownContent"] as? String ?? "",
-                        attachments: attachments,
-                        isArchived: d["isArchived"] as? Bool ?? false,
-                        createdAt: d["createdAt"] as? String ?? "",
-                        archivedAt: d["archivedAt"] as? String
-                    )
                 }
-                self.activities = parsed.sorted { $0.order < $1.order }
-                self.saveLocalSnapshot()
             }
-        }
 
-        logsListener = userRoot.collection("activity_logs").addSnapshotListener { [weak self] snapshot, _ in
-            guard let self, let docs = snapshot?.documents else { return }
-            Task { @MainActor in
-                var latestOrigin = "Cloud"
-                var latestTime = ""
-                for doc in docs {
-                    let d = doc.data()
-                    let ym = d["yearMonth"] as? String ?? doc.documentID.replacingOccurrences(of: "logs_", with: "").replacingOccurrences(of: "_", with: "-")
-                    let rawDays = d["days"] as? [String: [String]] ?? [:]
-                    let updatedAt = d["updatedAt"] as? String ?? ""
-                    let origin = d["lastModifiedBy"] as? String ?? "Cloud"
-                    if updatedAt >= latestTime {
-                        latestTime = updatedAt
-                        latestOrigin = origin
+            return ActivityItem(
+                id: stringField(f, "id", fallback: docId),
+                categoryId: stringField(f, "categoryId", fallback: ""),
+                name: stringField(f, "name", fallback: ""),
+                order: intField(f, "order", fallback: 1),
+                hasDetail: boolField(f, "hasDetail", fallback: false),
+                markdownContent: stringField(f, "markdownContent", fallback: ""),
+                attachments: attachments,
+                isArchived: boolField(f, "isArchived", fallback: false),
+                createdAt: stringField(f, "createdAt", fallback: ""),
+                archivedAt: f["archivedAt"] != nil ? stringField(f, "archivedAt", fallback: "") : nil
+            )
+        }
+    }
+
+    private func parseMonthlyLogs(_ docs: [[String: Any]]) -> ([String: MonthlyActivityLog], String) {
+        var result: [String: MonthlyActivityLog] = [:]
+        var latestOrigin = "Cloud"
+        var latestTime = ""
+
+        for doc in docs {
+            guard let f = doc["fields"] as? [String: Any] else { continue }
+            let docId = extractDocId(doc)
+            let ym = stringField(f, "yearMonth", fallback: docId.replacingOccurrences(of: "logs_", with: "").replacingOccurrences(of: "_", with: "-"))
+            let updatedAt = stringField(f, "updatedAt", fallback: "")
+            let origin = stringField(f, "lastModifiedBy", fallback: "Cloud")
+
+            if updatedAt >= latestTime, !origin.isEmpty {
+                latestTime = updatedAt
+                latestOrigin = origin
+            }
+
+            var daysMap: [String: [String]] = [:]
+            if let daysProp = f["days"] as? [String: Any],
+               let mapVal = daysProp["mapValue"] as? [String: Any],
+               let dayFields = mapVal["fields"] as? [String: Any] {
+                for (dayKey, rawVal) in dayFields {
+                    guard let dayDict = rawVal as? [String: Any],
+                          let arrVal = dayDict["arrayValue"] as? [String: Any],
+                          let vals = arrVal["values"] as? [[String: Any]] else {
+                        daysMap[dayKey] = []
+                        continue
                     }
-                    self.monthlyLogs[ym] = MonthlyActivityLog(yearMonth: ym, days: rawDays, updatedAt: updatedAt)
+                    let ids = vals.compactMap { $0["stringValue"] as? String }.filter { !$0.isEmpty }
+                    daysMap[dayKey] = Array(Set(ids))
                 }
-                let uidShort = String(uid.prefix(6))
-                self.syncStatusText = "🟢 Cloud OK (UID \(uidShort)) · Últ. cambio: \(latestOrigin)"
-                self.saveLocalSnapshot()
+            }
+
+            result[ym] = MonthlyActivityLog(yearMonth: ym, days: daysMap, updatedAt: updatedAt)
+        }
+
+        return (result, latestOrigin)
+    }
+
+    private func extractDocId(_ doc: [String: Any]) -> String {
+        guard let full = doc["name"] as? String else { return "" }
+        return full.components(separatedBy: "/").last ?? full
+    }
+
+    private func stringField(_ fields: [String: Any], _ key: String, fallback: String) -> String {
+        ((fields[key] as? [String: Any])?["stringValue"] as? String) ?? fallback
+    }
+
+    private func intField(_ fields: [String: Any], _ key: String, fallback: Int) -> Int {
+        if let str = (fields[key] as? [String: Any])?["integerValue"] as? String, let val = Int(str) {
+            return val
+        }
+        return fallback
+    }
+
+    private func boolField(_ fields: [String: Any], _ key: String, fallback: Bool) -> Bool {
+        ((fields[key] as? [String: Any])?["booleanValue"] as? Bool) ?? fallback
+    }
+
+    // MARK: - Helpers HTTP & Token Refresh
+    private func validIdToken() async -> String? {
+        if let token = currentIdToken, Date() < tokenExpiresAt {
+            return token
+        }
+        guard let refreshToken = UserDefaults.standard.string(forKey: refreshTokenKey), !refreshToken.isEmpty else {
+            return nil
+        }
+        let ok = await refreshIdToken(using: refreshToken)
+        return ok ? currentIdToken : nil
+    }
+
+    private func refreshIdToken(using refreshToken: String) async -> Bool {
+        guard let url = URL(string: "https://securetoken.googleapis.com/v1/token?key=\(Self.apiKey)") else { return false }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        let body = "grant_type=refresh_token&refresh_token=\(refreshToken)"
+        req.httpBody = body.data(using: .utf8)
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, http.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let idToken = json["id_token"] as? String,
+              let uid = json["user_id"] as? String else {
+            return false
+        }
+
+        self.currentIdToken = idToken
+        self.currentUid = uid
+        self.tokenExpiresAt = Date().addingTimeInterval(3300)
+        if let newRefresh = json["refresh_token"] as? String, !newRefresh.isEmpty {
+            UserDefaults.standard.set(newRefresh, forKey: refreshTokenKey)
+        }
+        return true
+    }
+
+    private func getJSON(url: URL, token: String) async throws -> [String: Any] {
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw URLError(.badServerResponse)
+        }
+        return json
+    }
+
+    private func sendJSONRequest(url: URL, method: String, token: String, payload: [String: Any]) async throws -> [String: Any] {
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    private func startPollingLoop() {
+        pollTask?.cancel()
+        pollTask = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if Task.isCancelled { break }
+                await pullRemoteChanges(seedIfEmpty: false)
             }
         }
     }
 
-    private func pushActivityToFirestore(_ act: ActivityItem) {
-        guard FirebaseApp.app() != nil, let uid = Auth.auth().currentUser?.uid else { return }
-        let attDicts = act.attachments.map { ["name": $0.name, "url": $0.url, "type": $0.type] }
-        Firestore.firestore()
-            .collection("users").document(uid)
-            .collection("activities").document(act.id)
-            .setData([
-                "id": act.id,
-                "categoryId": act.categoryId,
-                "name": act.name,
-                "order": act.order,
-                "hasDetail": act.hasDetail,
-                "markdownContent": act.markdownContent,
-                "attachments": attDicts,
-                "isArchived": act.isArchived,
-                "createdAt": act.createdAt,
-                "archivedAt": act.archivedAt as Any
-            ], merge: true)
-    }
-
-    private func seedInitialFirestoreData(userRoot: DocumentReference) {
-        let batch = Firestore.firestore().batch()
-        let cfgRef = userRoot.collection("config").document("main")
-        batch.setData([
-            "firstUseDate": config.firstUseDate,
-            "dayRolloverHour": config.dayRolloverHour,
-            "updatedAt": config.updatedAt
-        ], forDocument: cfgRef, merge: true)
-
-        for cat in categories {
-            let ref = userRoot.collection("categories").document(cat.id)
-            batch.setData([
-                "id": cat.id,
-                "name": cat.name,
-                "order": cat.order,
-                "isArchived": cat.isArchived,
-                "createdAt": cat.createdAt
-            ], forDocument: ref, merge: true)
-        }
-
-        for act in activities {
-            let ref = userRoot.collection("activities").document(act.id)
-            batch.setData([
-                "id": act.id,
-                "categoryId": act.categoryId,
-                "name": act.name,
-                "order": act.order,
-                "hasDetail": act.hasDetail,
-                "markdownContent": act.markdownContent,
-                "attachments": [],
-                "isArchived": act.isArchived,
-                "createdAt": act.createdAt
-            ], forDocument: ref, merge: true)
-        }
-
-        batch.commit()
-    }
-
-    // MARK: - Persistencia Local JSON de Respaldo Instantáneo
+    // MARK: - Caché Local JSON
     private struct LocalSnapshotEnvelope: Codable {
         var config: UserConfig
         var categories: [CategoryItem]

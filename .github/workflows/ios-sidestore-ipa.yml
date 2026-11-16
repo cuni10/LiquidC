@@ -40,10 +40,6 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
-      - name: Resolve Swift Package Manager Dependencies (Firebase v13.2.0)
-        working-directory: ios
-        run: xcodebuild -resolvePackageDependencies -project LiquidC.xcodeproj -scheme LiquidC
-
       - name: Build App Bundle for iOS Device (Unsigned for SideStore)
         working-directory: ios
         run: |
