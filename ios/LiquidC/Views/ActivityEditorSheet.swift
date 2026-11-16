@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Editor dedicado (separado de la vista de lectura) para crear o modificar actividades,
-/// crear categorías con selector de íconos Solar, redactar Markdown, subir PDFs/imágenes y Archivar.
+/// asignar o cambiar el ícono Solar de la categoría, crear categorías, redactar Markdown y subir adjuntos.
 struct ActivityEditorSheet: View {
     @ObservedObject var store: FirestoreManager
     let existingActivity: ActivityItem?
@@ -13,11 +13,20 @@ struct ActivityEditorSheet: View {
     @State private var name: String = ""
     @State private var selectedCategoryId: String = "cat_fisica"
     @State private var newCategoryName: String = ""
-    @State private var newCategoryIcon: String = "widget"
+    @State private var selectedCategoryIcon: String = "widget"
     @State private var markdownContent: String = ""
     @State private var attachments: [AttachmentItem] = []
     @State private var isShowingFileImporter = false
     @State private var uploadStatus: String = ""
+
+    private var selectedCategory: CategoryItem? {
+        store.activeCategories.first(where: { $0.id == selectedCategoryId })
+    }
+
+    private var selectedCategoryIconChanged: Bool {
+        guard let cat = selectedCategory else { return false }
+        return SolarIconKind.forCategory(cat).rawValue != selectedCategoryIcon
+    }
 
     var body: some View {
         NavigationStack {
@@ -34,51 +43,32 @@ struct ActivityEditorSheet: View {
                             .tag(cat.id)
                         }
                     }
+
+                    iconPickerCarousel
+
+                    if selectedCategoryIconChanged {
+                        Button {
+                            store.updateCategoryIcon(categoryId: selectedCategoryId, icon: selectedCategoryIcon)
+                        } label: {
+                            Label("Aplicar ícono a categoría", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(Color.neonLime)
+                        }
+                    }
                 }
 
                 Section("Crear Nueva Categoría") {
-                    TextField("Nombre de categoría...", text: $newCategoryName)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(SolarIconKind.selectableCategoryIcons) { option in
-                                let isChosen = newCategoryIcon == option.key
-                                Button {
-                                    newCategoryIcon = option.key
-                                } label: {
-                                    SolarIcon(
-                                        kind: option.kind,
-                                        size: 18,
-                                        color: isChosen ? .liquidBlack : .onSurfaceVariant,
-                                        lineWidth: 1.8
-                                    )
-                                    .frame(width: 38, height: 38)
-                                    .background(
-                                        isChosen ? Color.neonLime : Color.surfaceContainerHigh,
-                                        in: Circle()
-                                    )
-                                    .overlay(
-                                        Circle().stroke(
-                                            isChosen ? Color.neonLime : Color.outlineVariantStroke,
-                                            lineWidth: 1
-                                        )
-                                    )
-                                }
-                                .buttonStyle(.plain)
+                    HStack {
+                        TextField("Nombre de categoría...", text: $newCategoryName)
+                        Button("Crear") {
+                            store.createCategory(name: newCategoryName, icon: selectedCategoryIcon)
+                            if let last = store.activeCategories.last {
+                                selectedCategoryId = last.id
                             }
+                            newCategoryName = ""
                         }
-                        .padding(.vertical, 4)
+                        .disabled(newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .foregroundStyle(Color.neonLime)
                     }
-
-                    Button("Crear categoría") {
-                        store.createCategory(name: newCategoryName, icon: newCategoryIcon)
-                        if let last = store.activeCategories.last {
-                            selectedCategoryId = last.id
-                        }
-                        newCategoryName = ""
-                    }
-                    .disabled(newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .foregroundStyle(Color.neonLime)
                 }
 
                 Section("Rutina o Apuntes en Markdown") {
@@ -132,13 +122,18 @@ struct ActivityEditorSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
-                        store.saveActivity(
-                            existingId: existingActivity?.id,
-                            name: name,
-                            categoryId: selectedCategoryId,
-                            markdownContent: markdownContent,
-                            attachments: attachments
-                        )
+                        if selectedCategoryIconChanged {
+                            store.updateCategoryIcon(categoryId: selectedCategoryId, icon: selectedCategoryIcon)
+                        }
+                        if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            store.saveActivity(
+                                existingId: existingActivity?.id,
+                                name: name,
+                                categoryId: selectedCategoryId,
+                                markdownContent: markdownContent,
+                                attachments: attachments
+                            )
+                        }
                         dismiss()
                     }
                     .fontWeight(.bold)
@@ -156,6 +151,10 @@ struct ActivityEditorSheet: View {
                 } else if let firstCat = store.activeCategories.first {
                     selectedCategoryId = firstCat.id
                 }
+                syncIconSelectionToCategory()
+            }
+            .onChange(of: selectedCategoryId) { _, _ in
+                syncIconSelectionToCategory()
             }
             .fileImporter(
                 isPresented: $isShowingFileImporter,
@@ -185,5 +184,44 @@ struct ActivityEditorSheet: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var iconPickerCarousel: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(SolarIconKind.selectableCategoryIcons) { option in
+                    let isChosen = selectedCategoryIcon == option.key
+                    Button {
+                        selectedCategoryIcon = option.key
+                    } label: {
+                        SolarIcon(
+                            kind: option.kind,
+                            size: 18,
+                            color: isChosen ? .liquidBlack : .onSurfaceVariant,
+                            lineWidth: 1.8
+                        )
+                        .frame(width: 38, height: 38)
+                        .background(
+                            isChosen ? Color.neonLime : Color.surfaceContainerHigh,
+                            in: Circle()
+                        )
+                        .overlay(
+                            Circle().stroke(
+                                isChosen ? Color.neonLime : Color.outlineVariantStroke,
+                                lineWidth: 1
+                            )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func syncIconSelectionToCategory() {
+        if let cat = store.activeCategories.first(where: { $0.id == selectedCategoryId }) {
+            selectedCategoryIcon = SolarIconKind.forCategory(cat).rawValue
+        }
     }
 }

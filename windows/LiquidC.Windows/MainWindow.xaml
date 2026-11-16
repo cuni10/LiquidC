@@ -315,12 +315,9 @@
                                              UseLayoutRounding="False" />
                                 </Grid>
 
-                                <ScrollViewer x:Name="ActivityGridViewport"
-                                              HorizontalScrollBarVisibility="Auto"
-                                              VerticalScrollBarVisibility="Disabled"
-                                              SizeChanged="OnActivityGridViewportSizeChanged">
-                                    <ItemsControl ItemsSource="{x:Bind ViewModel.GridColumns, Mode=OneWay}"
-                                                  HorizontalAlignment="Center">
+                                <!-- Escalado GPU 100% fluido sin destruir celdas ni recalcular el árbol visual -->
+                                <Viewbox Stretch="Uniform" VerticalAlignment="Top" UseLayoutRounding="False">
+                                    <ItemsControl ItemsSource="{x:Bind ViewModel.GridColumns, Mode=OneWay}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
                                                 <StackPanel Orientation="Horizontal" Spacing="4" />
@@ -336,8 +333,8 @@
                                                     </ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate x:DataType="vm:GridCellViewModel">
-                                                            <Button Width="{x:Bind CellSize, Mode=OneWay}"
-                                                                    Height="{x:Bind CellSize, Mode=OneWay}"
+                                                            <Button Width="22"
+                                                                    Height="22"
                                                                     Opacity="{x:Bind CellOpacity, Mode=OneWay}"
                                                                     Style="{StaticResource GridCellButtonStyle}"
                                                                     Background="{x:Bind CellFillBrush, Mode=OneWay}"
@@ -358,7 +355,7 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                </ScrollViewer>
+                                </Viewbox>
                             </StackPanel>
                         </Grid>
 

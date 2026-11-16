@@ -396,22 +396,34 @@ final class FirestoreManager: ObservableObject {
                             ],
                             "updateMask": [
                                 "fieldPaths": ["yearMonth", "lastModifiedBy", "updatedAt"]
-                            ],
-                            "updateTransforms": transforms
+                            ]
+                        ],
+                        [
+                            "transform": [
+                                "document": docName,
+                                "fieldTransforms": transforms
+                            ]
                         ]
                     ]
                 ]
-                if (try? await sendJSONRequest(url: commitURL, method: "POST", token: token, payload: payload)) != nil {
+
+                do {
+                    _ = try await sendJSONRequest(url: commitURL, method: "POST", token: token, payload: payload)
                     let ms = Int(Date().timeIntervalSince(start) * 1000)
                     isOnline = true
                     syncStatusText = "iOS · \(ms)ms"
-                }
-            }
+                    lastLocalMutationAt = Date()
 
-            for entry in entries {
-                let k = "\(entry.yearMonth):\(entry.dayKey):\(entry.activityId)"
-                if let current = pendingToggles[k], current.epoch == entry.epoch {
-                    pendingToggles.removeValue(forKey: k)
+                    // Solo limpiar las entradas locales después de confirmar HTTP 2xx en Firestore
+                    for entry in entries {
+                        let k = "\(entry.yearMonth):\(entry.dayKey):\(entry.activityId)"
+                        if let current = pendingToggles[k], current.epoch == entry.epoch {
+                            pendingToggles.removeValue(forKey: k)
+                        }
+                    }
+                } catch {
+                    isOnline = false
+                    syncStatusText = "Offline"
                 }
             }
         }
@@ -511,6 +523,19 @@ final class FirestoreManager: ObservableObject {
         }
     }
 
+    func updateCategoryIcon(categoryId: String, icon: String) {
+        guard let idx = categories.firstIndex(where: { $0.id == categoryId }) else { return }
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
+        categories[idx].icon = icon
+        let updated = categories[idx]
+        saveLocalSnapshot()
+
+        Task {
+            await upsertRemoteCategory(updated)
+        }
+    }
+
     func moveCategory(fromId: String, toId: String) {
         guard fromId != toId else { return }
         var ordered = activeCategories
@@ -580,7 +605,7 @@ final class FirestoreManager: ObservableObject {
             if !pendingToggles.isEmpty || inFlightWrites > 0 {
                 return
             }
-            if Date().timeIntervalSince(lastLocalMutationAt) < 1.6 {
+            if Date().timeIntervalSince(lastLocalMutationAt) < 3.0 {
                 return
             }
         }
@@ -614,14 +639,19 @@ final class FirestoreManager: ObservableObject {
         }
 
         var latestOrigin = "iOS"
-        let logsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activity_logs?pageSize=24")!, token: token)
+        guard let logsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activity_logs?pageSize=24")!, token: token) else {
+            // Error de red/HTTP: conservar logs locales sin desmarcar casillas
+            isOnline = false
+            syncStatusText = "Offline"
+            return
+        }
 
         // Barrera de Época: Si el usuario tocó algo mientras descargábamos, descartar el pull
         guard mutationEpoch == epochAtStart && pendingToggles.isEmpty else {
             return
         }
 
-        if let docs = logsJSON?["documents"] as? [[String: Any]] {
+        if let docs = logsJSON["documents"] as? [[String: Any]] {
             var (parsedLogs, origin) = parseMonthlyLogs(docs)
             for pending in pendingToggles.values {
                 var mLog = parsedLogs[pending.yearMonth] ?? MonthlyActivityLog(yearMonth: pending.yearMonth, days: [:], updatedAt: "")
@@ -658,6 +688,8 @@ final class FirestoreManager: ObservableObject {
     }
 
     private func upsertRemoteCategory(_ cat: CategoryItem) async {
+        inFlightWrites += 1
+        defer { inFlightWrites -= 1 }
         guard let token = await validIdToken(), let uid = currentUid else { return }
         let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/categories/\(cat.id)")!
         let payload: [String: Any] = [
@@ -670,10 +702,14 @@ final class FirestoreManager: ObservableObject {
                 "createdAt": ["stringValue": cat.createdAt]
             ]
         ]
-        _ = try? await sendJSONRequest(url: url, method: "PATCH", token: token, payload: payload)
+        if (try? await sendJSONRequest(url: url, method: "PATCH", token: token, payload: payload)) != nil {
+            lastLocalMutationAt = Date()
+        }
     }
 
     private func upsertRemoteActivity(_ act: ActivityItem) async {
+        inFlightWrites += 1
+        defer { inFlightWrites -= 1 }
         guard let token = await validIdToken(), let uid = currentUid else { return }
         let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activities/\(act.id)")!
         let attValues: [[String: Any]] = act.attachments.map { a in
@@ -704,7 +740,9 @@ final class FirestoreManager: ObservableObject {
             fields["archivedAt"] = ["stringValue": archivedAt]
         }
 
-        _ = try? await sendJSONRequest(url: url, method: "PATCH", token: token, payload: ["fields": fields])
+        if (try? await sendJSONRequest(url: url, method: "PATCH", token: token, payload: ["fields": fields])) != nil {
+            lastLocalMutationAt = Date()
+        }
     }
 
     private func parseCategories(_ docs: [[String: Any]]) -> [CategoryItem] {
@@ -885,6 +923,9 @@ final class FirestoreManager: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 if Task.isCancelled { break }
+                if !pendingToggles.isEmpty && Date().timeIntervalSince(lastLocalMutationAt) >= 0.35 {
+                    await flushCoalescedToggles()
+                }
                 await pullRemoteChanges(seedIfEmpty: false, ignoreCooldown: false)
             }
         }

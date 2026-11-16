@@ -36,9 +36,16 @@ public sealed class ResilientFirestoreWatcher : IDisposable
     private LocalDeviceSettings _settings = new();
     private PeriodicTimer? _pollTimer;
     private CancellationTokenSource? _cts;
+    private readonly string _diagLogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "LiquidC",
+        "sync_diag.log");
 
-    public event Action<LocalCacheSnapshot>? RemoteSnapshotUpdated;
+    public event Action<LocalCacheSnapshot, long>? RemoteSnapshotUpdated;
     public event Action<bool, string>? SyncTelemetryChanged;
+
+    public long CurrentMutationEpoch => Interlocked.Read(ref _mutationEpoch);
+    public bool HasPendingToggles => !_pendingToggles.IsEmpty;
 
     private sealed record PendingToggleEntry(
         string YearMonth,
@@ -192,6 +199,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
 
                 if (transforms.Count > 0)
                 {
+                    // Dos escrituras atómicas en el mismo commit: evita conflicto entre updateMask parcial y transformaciones anidadas
                     var commitPayload = new
                     {
                         writes = new object[]
@@ -211,8 +219,15 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                                 updateMask = new
                                 {
                                     fieldPaths = new[] { "yearMonth", "lastModifiedBy", "updatedAt" }
-                                },
-                                updateTransforms = transforms
+                                }
+                            },
+                            new
+                            {
+                                transform = new
+                                {
+                                    document = logDocName,
+                                    fieldTransforms = transforms
+                                }
                             }
                         }
                     };
@@ -220,10 +235,11 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                     var sw = Stopwatch.StartNew();
                     await SendPostJsonAsync(commitUrl, token, commitPayload);
                     sw.Stop();
+                    _lastLocalMutationUtc = DateTime.UtcNow;
                     NotifyTelemetry(true, $"PC · {sw.ElapsedMilliseconds}ms");
                 }
 
-                // Limpiar únicamente las entradas cuya época no haya sido superada por un clic aún más nuevo
+                // Limpiar únicamente tras confirmación HTTP 200 y solo si no hubo un clic posterior
                 foreach (var kvp in monthGroup)
                 {
                     if (_pendingToggles.TryGetValue(kvp.Key, out var current) && current.Epoch == kvp.Value.Epoch)
@@ -233,8 +249,9 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
+            LogDiag($"FlushCoalescedTogglesAsync error: {ex.Message}");
             NotifyTelemetry(false, "Offline");
         }
         finally
@@ -288,6 +305,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             }
 
             await _cacheStore.SaveMutationsAsync(remaining);
+            _lastLocalMutationUtc = DateTime.UtcNow;
         }
         finally
         {
@@ -306,7 +324,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 return;
             }
 
-            if ((DateTime.UtcNow - _lastLocalMutationUtc).TotalMilliseconds < 1600)
+            if ((DateTime.UtcNow - _lastLocalMutationUtc).TotalMilliseconds < 3000)
             {
                 return;
             }
@@ -318,7 +336,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         await _syncLock.WaitAsync();
         try
         {
-            if (Interlocked.Read(ref _mutationEpoch) != epochAtStart)
+            if (Interlocked.Read(ref _mutationEpoch) != epochAtStart || !_pendingToggles.IsEmpty)
             {
                 return;
             }
@@ -340,12 +358,12 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             if (catsJson is not null && catsJson.RootElement.TryGetProperty("documents", out JsonElement catDocs))
             {
                 var parsedCats = ParseCategories(catDocs);
-                if (parsedCats.Count > 0)
+                if (parsedCats.Count > 0 && Interlocked.Read(ref _mutationEpoch) == epochAtStart)
                 {
                     snapshot.Categories = parsedCats.OrderBy(c => c.Order).ToList();
                 }
             }
-            else if (seedIfEmpty)
+            else if (seedIfEmpty && catsJson is not null)
             {
                 await SeedInitialDataToFirestoreAsync(baseDocs, token, snapshot);
             }
@@ -354,7 +372,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             if (actsJson is not null && actsJson.RootElement.TryGetProperty("documents", out JsonElement actDocs))
             {
                 var parsedActs = ParseActivities(actDocs);
-                if (parsedActs.Count > 0)
+                if (parsedActs.Count > 0 && Interlocked.Read(ref _mutationEpoch) == epochAtStart)
                 {
                     snapshot.Activities = parsedActs.OrderBy(a => a.Order).ToList();
                 }
@@ -369,7 +387,14 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 return;
             }
 
-            if (logsJson is not null && logsJson.RootElement.TryGetProperty("documents", out JsonElement logDocs))
+            if (logsJson is null)
+            {
+                // Error de red/HTTP leyendo logs: conservar el estado local sin borrar las casillas
+                NotifyTelemetry(false, "Offline");
+                return;
+            }
+
+            if (logsJson.RootElement.TryGetProperty("documents", out JsonElement logDocs))
             {
                 var (parsedLogs, latestModifiedBy) = ParseMonthlyLogs(logDocs);
                 snapshot.MonthlyLogs = parsedLogs;
@@ -407,13 +432,14 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             }
 
             await _cacheStore.SaveSnapshotAsync(snapshot);
-            RemoteSnapshotUpdated?.Invoke(snapshot);
+            RemoteSnapshotUpdated?.Invoke(snapshot, epochAtStart);
 
             sw.Stop();
             NotifyTelemetry(true, $"{lastOrigin} · {sw.ElapsedMilliseconds}ms");
         }
-        catch
+        catch (Exception ex)
         {
+            LogDiag($"PullRemoteChangesAsync error: {ex.Message}");
             NotifyTelemetry(false, "Offline");
         }
         finally
@@ -674,8 +700,12 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var resp = await _httpClient.SendAsync(req);
-        if (!resp.IsSuccessStatusCode) return null;
         string body = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+        {
+            LogDiag($"GET {(int)resp.StatusCode} {resp.ReasonPhrase}: {TruncateBody(body)}");
+            return null;
+        }
         return JsonDocument.Parse(body);
     }
 
@@ -685,7 +715,12 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         using var resp = await _httpClient.SendAsync(req);
-        resp.EnsureSuccessStatusCode();
+        if (!resp.IsSuccessStatusCode)
+        {
+            string errBody = await resp.Content.ReadAsStringAsync();
+            LogDiag($"POST {(int)resp.StatusCode} {resp.ReasonPhrase}: {TruncateBody(errBody)}");
+            resp.EnsureSuccessStatusCode();
+        }
     }
 
     private async Task SendPatchJsonAsync(string url, string token, object payload)
@@ -694,7 +729,26 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         using var resp = await _httpClient.SendAsync(req);
-        resp.EnsureSuccessStatusCode();
+        if (!resp.IsSuccessStatusCode)
+        {
+            string errBody = await resp.Content.ReadAsStringAsync();
+            LogDiag($"PATCH {(int)resp.StatusCode} {resp.ReasonPhrase}: {TruncateBody(errBody)}");
+            resp.EnsureSuccessStatusCode();
+        }
+    }
+
+    private static string TruncateBody(string body)
+        => string.IsNullOrEmpty(body) ? "" : (body.Length > 400 ? body[..400] : body);
+
+    private void LogDiag(string message)
+    {
+        try
+        {
+            File.AppendAllText(_diagLogPath, $"[{DateTime.Now:O}] {message}\n");
+        }
+        catch
+        {
+        }
     }
 
     private void StartRealtimePollingLoop()
@@ -709,6 +763,11 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             {
                 while (await _pollTimer.WaitForNextTickAsync(_cts.Token))
                 {
+                    if (!_pendingToggles.IsEmpty && (DateTime.UtcNow - _lastLocalMutationUtc).TotalMilliseconds >= 350)
+                    {
+                        await FlushCoalescedTogglesAsync();
+                    }
+                    await FlushStructuralMutationsAsync();
                     await PullRemoteChangesAsync(seedIfEmpty: false, ignoreCooldown: false);
                 }
             }

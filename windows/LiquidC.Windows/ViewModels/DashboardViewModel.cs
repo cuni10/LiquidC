@@ -57,10 +57,26 @@ public static class SolarCategoryIcons
 
 public sealed class GridCellViewModel : ObservableObject
 {
+    private static readonly SolidColorBrush SelectedBorderBrush = new(Color.FromArgb(255, 184, 245, 0));
+    private static readonly SolidColorBrush TodayBorderBrush = new(Color.FromArgb(145, 184, 245, 0));
+    private static readonly SolidColorBrush FutureBorderBrush = new(Color.FromArgb(0, 0, 0, 0));
+    private static readonly SolidColorBrush PastBorderBrush = new(Color.FromArgb(18, 255, 255, 255));
+
+    private static readonly SolidColorBrush FutureLetterBrush = new(Color.FromArgb(72, 148, 153, 166));
+    private static readonly SolidColorBrush DarkLetterBrush = new(Color.FromArgb(235, 13, 14, 18));
+    private static readonly SolidColorBrush BrightLetterBrush = new(Color.FromArgb(235, 242, 244, 247));
+    private static readonly SolidColorBrush MutedLetterBrush = new(Color.FromArgb(165, 148, 153, 166));
+
+    private static readonly SolidColorBrush FutureFillBrush = new(Color.FromArgb(105, 30, 33, 41));
+    private static readonly SolidColorBrush EmptyPastFillBrush = new(Color.FromArgb(255, 44, 48, 61));
+    private static readonly SolidColorBrush Level1FillBrush = new(Color.FromArgb(90, 184, 245, 0));
+    private static readonly SolidColorBrush Level2FillBrush = new(Color.FromArgb(148, 184, 245, 0));
+    private static readonly SolidColorBrush Level3FillBrush = new(Color.FromArgb(204, 184, 245, 0));
+    private static readonly SolidColorBrush Level4FillBrush = new(Color.FromArgb(255, 184, 245, 0));
+
     private int _completedCount;
     private bool _isSelected;
     private double _weekOpacity = 1.0;
-    private double _cellSize = 21.0;
 
     public DateOnly Date { get; init; }
     public string DateFormatted => Date.ToString("dddd dd MMM");
@@ -79,12 +95,6 @@ public sealed class GridCellViewModel : ObservableObject
                 OnPropertyChanged(nameof(CellOpacity));
             }
         }
-    }
-
-    public double CellSize
-    {
-        get => _cellSize;
-        set => SetProperty(ref _cellSize, value);
     }
 
     public double CellOpacity => IsSelected ? Math.Max(WeekOpacity, 0.92) : WeekOpacity;
@@ -133,24 +143,21 @@ public sealed class GridCellViewModel : ObservableObject
 
     public SolidColorBrush CellFillBrush => GetNeonLimeBrush(CompletedCount, IsFuture);
     public SolidColorBrush CellBorderBrush => IsSelected
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
+        ? SelectedBorderBrush
         : IsToday
-            ? new SolidColorBrush(Color.FromArgb(145, 184, 245, 0))
+            ? TodayBorderBrush
             : IsFuture
-                ? new SolidColorBrush(Color.FromArgb(0, 0, 0, 0))
-                : new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
+                ? FutureBorderBrush
+                : PastBorderBrush;
 
     public SolidColorBrush DayLetterForeground
     {
         get
         {
-            if (IsFuture)
-                return new SolidColorBrush(Color.FromArgb(72, 148, 153, 166));
-            if (CompletedCount >= 2)
-                return new SolidColorBrush(Color.FromArgb(235, 13, 14, 18));
-            if (CompletedCount == 1)
-                return new SolidColorBrush(Color.FromArgb(235, 242, 244, 247));
-            return new SolidColorBrush(Color.FromArgb(165, 148, 153, 166));
+            if (IsFuture) return FutureLetterBrush;
+            if (CompletedCount >= 2) return DarkLetterBrush;
+            if (CompletedCount == 1) return BrightLetterBrush;
+            return MutedLetterBrush;
         }
     }
 
@@ -163,18 +170,15 @@ public sealed class GridCellViewModel : ObservableObject
 
     private static SolidColorBrush GetNeonLimeBrush(int count, bool isFuture)
     {
-        if (isFuture)
-        {
-            return new SolidColorBrush(Color.FromArgb(105, 30, 33, 41));
-        }
+        if (isFuture) return FutureFillBrush;
 
         return count switch
         {
-            <= 0 => new SolidColorBrush(Color.FromArgb(255, 44, 48, 61)),    // #2C303D visible tenue en semanas lejanas
-            1 => new SolidColorBrush(Color.FromArgb(90, 184, 245, 0)),       // 35% #B8F500
-            2 => new SolidColorBrush(Color.FromArgb(148, 184, 245, 0)),      // 58% #B8F500
-            3 => new SolidColorBrush(Color.FromArgb(204, 184, 245, 0)),      // 80% #B8F500
-            _ => new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))       // 100% #B8F500
+            <= 0 => EmptyPastFillBrush,
+            1 => Level1FillBrush,
+            2 => Level2FillBrush,
+            3 => Level3FillBrush,
+            _ => Level4FillBrush
         };
     }
 }
@@ -311,8 +315,7 @@ public sealed class DashboardViewModel : ObservableObject
     private bool _isSelectedDateEditable = true;
     private ActivityItem? _inspectedActivity;
 
-    private double _currentGridCellSize = 21.0;
-    private int _targetGridWeeks = 36;
+    private const int DesktopGridWeeks = 40;
 
     public ObservableCollection<GridWeekColumnViewModel> GridColumns { get; } = [];
     public ObservableCollection<CategoryGroupViewModel> ActiveCategoryGroups { get; } = [];
@@ -474,10 +477,15 @@ public sealed class DashboardViewModel : ObservableObject
             });
         };
 
-        _firestoreWatcher.RemoteSnapshotUpdated += remoteSnapshot =>
+        _firestoreWatcher.RemoteSnapshotUpdated += (remoteSnapshot, epochAtStart) =>
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
+                // Barrera en UI Thread: rechazar snapshots obsoletos si el usuario tocó una casilla en vuelo
+                if (_firestoreWatcher.CurrentMutationEpoch != epochAtStart || _firestoreWatcher.HasPendingToggles)
+                {
+                    return;
+                }
                 _snapshot = remoteSnapshot;
                 RebuildAllViewModels();
             });
@@ -711,6 +719,22 @@ public sealed class DashboardViewModel : ObservableObject
         });
     }
 
+    public async Task UpdateCategoryIconAsync(string categoryId, string iconKey)
+    {
+        CategoryItem? cat = _snapshot.Categories.FirstOrDefault(c => c.Id == categoryId);
+        if (cat is null || cat.Icon == iconKey) return;
+
+        cat.Icon = iconKey;
+        RebuildAllViewModels();
+
+        await _cacheStore.SaveSnapshotAsync(_snapshot);
+        await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+        {
+            Type = MutationType.UpsertCategory,
+            CategoryPayload = cat
+        });
+    }
+
     public async Task CreateCategoryAsync(string categoryName, string iconKey = "widget")
     {
         if (string.IsNullOrWhiteSpace(categoryName)) return;
@@ -744,36 +768,6 @@ public sealed class DashboardViewModel : ObservableObject
         });
     }
 
-    public void UpdateActivityGridSizing(double availableWidth)
-    {
-        if (availableWidth <= 60) return;
-
-        // Calcula cuántas semanas rellenan el panel completo de lado a lado con cuadros de ~21px
-        int fitWeeks = Math.Clamp((int)Math.Floor((availableWidth + 4.0) / 25.0), 12, 52);
-        double newSize = Math.Clamp(Math.Floor((availableWidth - (fitWeeks - 1) * 4.0) / fitWeeks), 16.0, 24.0);
-
-        bool weeksChanged = fitWeeks != _targetGridWeeks;
-        bool sizeChanged = Math.Abs(newSize - _currentGridCellSize) >= 0.4;
-
-        _targetGridWeeks = fitWeeks;
-        _currentGridCellSize = newSize;
-
-        if (weeksChanged || GridColumns.Count == 0)
-        {
-            RebuildGridColumns();
-        }
-        else if (sizeChanged)
-        {
-            foreach (GridWeekColumnViewModel col in GridColumns)
-            {
-                foreach (GridCellViewModel cell in col.Days)
-                {
-                    cell.CellSize = newSize;
-                }
-            }
-        }
-    }
-
     private void RebuildGridColumns()
     {
         int rollover = _snapshot.Config.DayRolloverHour;
@@ -782,7 +776,7 @@ public sealed class DashboardViewModel : ObservableObject
         DateOnly currentSunday = currentMonday.AddDays(6);
 
         DateOnly firstUse = LogicalDateService.ParseDateOrToday(_snapshot.Config.FirstUseDate, rollover);
-        IReadOnlyList<DateOnly> gridDates = LogicalDateService.GetProgressiveGridDates(firstUse, logicalToday, _targetGridWeeks);
+        IReadOnlyList<DateOnly> gridDates = LogicalDateService.GetProgressiveGridDates(firstUse, logicalToday, DesktopGridWeeks);
 
         GridColumns.Clear();
         int weekIdx = 0;
@@ -806,8 +800,7 @@ public sealed class DashboardViewModel : ObservableObject
                 IsEditable = LogicalDateService.IsEditable(date, rollover),
                 IsCurrentWeek = isCurrentWeek,
                 CompletedCount = count,
-                IsSelected = date == SelectedDate,
-                CellSize = _currentGridCellSize
+                IsSelected = date == SelectedDate
             });
         }
 

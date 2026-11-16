@@ -47,11 +47,6 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBarDragRegion);
 
-        if (DesktopAcrylicController.IsSupported())
-        {
-            SystemBackdrop = new DesktopAcrylicBackdrop();
-        }
-
         _hWnd = WindowNative.GetWindowHandle(this);
         InstallMinMaxWindowSubclass(_hWnd);
         ApplyInitialDpiAwareWindowSize(_hWnd);
@@ -124,7 +119,6 @@ public sealed partial class MainWindow : Window
         await ViewModel.InitializeAsync();
         ApplyLocalWallpaper();
         ApplyCategoriesContainerLayout();
-        ViewModel.UpdateActivityGridSizing(ActivityGridViewport.ActualWidth);
     }
 
     private void ApplyLocalWallpaper()
@@ -148,12 +142,6 @@ public sealed partial class MainWindow : Window
     private void OnBentoLayoutInvalidated()
     {
         ApplyCategoriesContainerLayout();
-        ViewModel.UpdateActivityGridSizing(ActivityGridViewport.ActualWidth);
-    }
-
-    private void OnActivityGridViewportSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        ViewModel.UpdateActivityGridSizing(e.NewSize.Width);
     }
 
     private void ApplyCategoriesContainerLayout()
@@ -324,14 +312,31 @@ public sealed partial class MainWindow : Window
             Text = existing?.Name ?? string.Empty
         };
 
+        var activeCategories = ViewModel.AllCategories.Where(c => !c.IsArchived).ToList();
+        string initialCatId = existing?.CategoryId ?? preselectedCategoryId ?? activeCategories.FirstOrDefault()?.Id ?? "cat_fisica";
+
         var categoryCombo = new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            ItemsSource = ViewModel.AllCategories.Where(c => !c.IsArchived).ToList(),
+            ItemsSource = activeCategories,
             DisplayMemberPath = "Name",
             SelectedValuePath = "Id",
-            SelectedValue = existing?.CategoryId ?? preselectedCategoryId ?? ViewModel.AllCategories.FirstOrDefault()?.Id
+            SelectedValue = initialCatId
         };
+
+        var applyIconBtn = new Button
+        {
+            Content = "Aplicar ícono",
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var catSelectRow = new Grid { ColumnSpacing = 8 };
+        catSelectRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        catSelectRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(categoryCombo, 0);
+        Grid.SetColumn(applyIconBtn, 1);
+        catSelectRow.Children.Add(categoryCombo);
+        catSelectRow.Children.Add(applyIconBtn);
 
         var newCatPanel = new Grid { ColumnSpacing = 8 };
         newCatPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -344,8 +349,9 @@ public sealed partial class MainWindow : Window
         newCatPanel.Children.Add(newCatBox);
         newCatPanel.Children.Add(newCatBtn);
 
-        // Selector de íconos Solar para nueva categoría (2 filas x 6 columnas)
-        string selectedIconKey = "widget";
+        // Selector de íconos Solar (aplica al cambiar ícono de la categoría seleccionada o al crear una nueva)
+        CategoryItem? currentCatObj = activeCategories.FirstOrDefault(c => c.Id == initialCatId);
+        string selectedIconKey = currentCatObj is not null ? SolarCategoryIcons.ResolveIconKey(currentCatObj) : "widget";
         var iconPickerGrid = new Grid { RowSpacing = 8, ColumnSpacing = 8 };
         for (int c = 0; c < 6; c++)
             iconPickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
@@ -398,6 +404,24 @@ public sealed partial class MainWindow : Window
         }
 
         RefreshIconPickerVisuals();
+
+        categoryCombo.SelectionChanged += (_, _) =>
+        {
+            if (categoryCombo.SelectedItem is CategoryItem chosenCat)
+            {
+                selectedIconKey = SolarCategoryIcons.ResolveIconKey(chosenCat);
+                RefreshIconPickerVisuals();
+            }
+        };
+
+        applyIconBtn.Click += async (_, _) =>
+        {
+            if (categoryCombo.SelectedValue is string catId)
+            {
+                await ViewModel.UpdateCategoryIconAsync(catId, selectedIconKey);
+                applyIconBtn.Content = "Aplicado ✓";
+            }
+        };
 
         newCatBtn.Click += async (_, _) =>
         {
@@ -472,9 +496,9 @@ public sealed partial class MainWindow : Window
 
         var rootPanel = new StackPanel { Spacing = 10, MinWidth = 420 };
         rootPanel.Children.Add(nameBox);
-        rootPanel.Children.Add(categoryCombo);
-        rootPanel.Children.Add(newCatPanel);
+        rootPanel.Children.Add(catSelectRow);
         rootPanel.Children.Add(iconPickerGrid);
+        rootPanel.Children.Add(newCatPanel);
         rootPanel.Children.Add(markdownBox);
         rootPanel.Children.Add(uploadBtn);
         rootPanel.Children.Add(attachmentsStatus);
@@ -487,7 +511,7 @@ public sealed partial class MainWindow : Window
             {
                 Content = rootPanel,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 520
+                MaxHeight = 540
             },
             PrimaryButtonText = "Guardar",
             SecondaryButtonText = existing is not null ? "Archivar" : string.Empty,
@@ -497,19 +521,24 @@ public sealed partial class MainWindow : Window
         };
 
         ContentDialogResult result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(nameBox.Text))
+        if (result == ContentDialogResult.Primary)
         {
             string selectedCatId = categoryCombo.SelectedValue?.ToString()
                 ?? preselectedCategoryId
                 ?? ViewModel.AllCategories.FirstOrDefault()?.Id
                 ?? "cat_fisica";
 
-            await ViewModel.SaveOrUpdateActivityAsync(
-                existing,
-                nameBox.Text,
-                selectedCatId,
-                markdownBox.Text,
-                attachmentsList);
+            await ViewModel.UpdateCategoryIconAsync(selectedCatId, selectedIconKey);
+
+            if (!string.IsNullOrWhiteSpace(nameBox.Text))
+            {
+                await ViewModel.SaveOrUpdateActivityAsync(
+                    existing,
+                    nameBox.Text,
+                    selectedCatId,
+                    markdownBox.Text,
+                    attachmentsList);
+            }
         }
         else if (result == ContentDialogResult.Secondary && existing is not null)
         {
