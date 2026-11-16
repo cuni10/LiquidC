@@ -151,6 +151,24 @@ public sealed class OfflineMutation
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
+public sealed class PendingToggleEntry
+{
+    [JsonPropertyName("yearMonth")]
+    public string YearMonth { get; set; } = string.Empty;
+
+    [JsonPropertyName("dayKey")]
+    public string DayKey { get; set; } = string.Empty;
+
+    [JsonPropertyName("activityId")]
+    public string ActivityId { get; set; } = string.Empty;
+
+    [JsonPropertyName("isCompleted")]
+    public bool IsCompleted { get; set; }
+
+    [JsonPropertyName("epoch")]
+    public long Epoch { get; set; }
+}
+
 public sealed class LocalDeviceSettings
 {
     [JsonPropertyName("sessionVersion")]

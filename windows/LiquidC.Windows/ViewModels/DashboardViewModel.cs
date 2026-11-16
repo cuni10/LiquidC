@@ -605,6 +605,9 @@ public sealed class DashboardViewModel : ObservableObject
     public async Task ForceCloudSyncAsync()
         => await _firestoreWatcher.ForceSyncNowAsync();
 
+    public async Task OnWindowActivatedAsync()
+        => await _firestoreWatcher.OnWindowActivatedSyncAsync();
+
     public async Task ToggleActivityCompletionAsync(ActivityRowViewModel row)
     {
         int rollover = _snapshot.Config.DayRolloverHour;

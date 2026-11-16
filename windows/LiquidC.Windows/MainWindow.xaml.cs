@@ -51,6 +51,13 @@ public sealed partial class MainWindow : Window
         InstallMinMaxWindowSubclass(_hWnd);
         ApplyInitialDpiAwareWindowSize(_hWnd);
 
+        this.Activated += async (_, args) =>
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated && ViewModel.IsLoggedIn)
+            {
+                await ViewModel.OnWindowActivatedAsync();
+            }
+        };
         this.Closed += (_, _) => DetachMinMaxWindowSubclass();
     }
 

@@ -98,7 +98,7 @@ struct DashboardView: View {
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active && store.isLoggedIn {
-                store.forceSyncNow()
+                store.syncOnForeground()
             }
         }
         .sheet(item: $readingActivity) { act in

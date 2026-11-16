@@ -14,6 +14,7 @@ public sealed class LocalCacheStore
     private readonly string _appDataFolder;
     private readonly string _cacheFilePath;
     private readonly string _mutationsFilePath;
+    private readonly string _pendingTogglesFilePath;
     private readonly string _settingsFilePath;
     private readonly SemaphoreSlim _ioLock = new(1, 1);
 
@@ -26,6 +27,7 @@ public sealed class LocalCacheStore
 
         _cacheFilePath = Path.Combine(_appDataFolder, "cache_snapshot.json");
         _mutationsFilePath = Path.Combine(_appDataFolder, "offline_mutations.json");
+        _pendingTogglesFilePath = Path.Combine(_appDataFolder, "pending_toggles.json");
         _settingsFilePath = Path.Combine(_appDataFolder, "device_settings.json");
     }
 
@@ -37,6 +39,10 @@ public sealed class LocalCacheStore
             if (File.Exists(_mutationsFilePath))
             {
                 File.Delete(_mutationsFilePath);
+            }
+            if (File.Exists(_pendingTogglesFilePath))
+            {
+                File.Delete(_pendingTogglesFilePath);
             }
             var seeded = await LoadSeedDataAsync();
             await SaveSnapshotInternalAsync(seeded);
@@ -146,6 +152,45 @@ public sealed class LocalCacheStore
         {
             string json = JsonSerializer.Serialize(mutations, JsonOptions);
             await File.WriteAllTextAsync(_mutationsFilePath, json);
+        }
+        finally
+        {
+            _ioLock.Release();
+        }
+    }
+
+    public async Task<List<PendingToggleEntry>> LoadPendingTogglesAsync()
+    {
+        await _ioLock.WaitAsync();
+        try
+        {
+            if (!File.Exists(_pendingTogglesFilePath))
+            {
+                return [];
+            }
+
+            string json = await File.ReadAllTextAsync(_pendingTogglesFilePath);
+            return JsonSerializer.Deserialize<List<PendingToggleEntry>>(json, JsonOptions) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+        finally
+        {
+            _ioLock.Release();
+        }
+    }
+
+    public async Task SavePendingTogglesAsync(IEnumerable<PendingToggleEntry> pending)
+    {
+        await _ioLock.WaitAsync();
+        try
+        {
+            string tempPath = _pendingTogglesFilePath + ".tmp";
+            string json = JsonSerializer.Serialize(pending.ToList(), JsonOptions);
+            await File.WriteAllTextAsync(tempPath, json);
+            File.Move(tempPath, _pendingTogglesFilePath, overwrite: true);
         }
         finally
         {

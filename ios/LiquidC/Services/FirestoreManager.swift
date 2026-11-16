@@ -28,7 +28,7 @@ final class FirestoreManager: ObservableObject {
     @Published var bottomBarCategoryIds: [String]? = nil
     @Published var draggingCategoryId: String? = nil
 
-    private struct PendingToggleEntry: Sendable {
+    private struct PendingToggleEntry: Codable, Sendable {
         let yearMonth: String
         let dayKey: String
         let activityId: String
@@ -40,6 +40,8 @@ final class FirestoreManager: ObservableObject {
     private var mutationEpoch: Int = 0
     private var inFlightWrites: Int = 0
     private var lastLocalMutationAt: Date = .distantPast
+    private var lastFullPullAt: Date = .distantPast
+    private var quotaBackoffUntil: Date = .distantPast
     private var debounceTask: Task<Void, Never>?
 
     private var currentIdToken: String?
@@ -47,6 +49,7 @@ final class FirestoreManager: ObservableObject {
     private var tokenExpiresAt: Date = .distantPast
     private var pollTask: Task<Void, Never>?
     private let localCacheURL: URL
+    private let pendingTogglesURL: URL
 
     private let refreshTokenKey = "liquidc.auth.refreshToken.v2"
     private let uidKey = "liquidc.auth.uid.v2"
@@ -56,6 +59,7 @@ final class FirestoreManager: ObservableObject {
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         self.localCacheURL = docs.appendingPathComponent("liquidc_local_snapshot_v2.json")
+        self.pendingTogglesURL = docs.appendingPathComponent("liquidc_pending_toggles_v2.json")
 
         let today = LogicalDateService.logicalToday()
         self.selectedDate = today
@@ -177,9 +181,11 @@ final class FirestoreManager: ObservableObject {
         }
 
         loadLocalSnapshot()
+        loadPendingTogglesFromDisk()
         let ok = await refreshIdToken(using: savedRefresh)
         if ok {
             isLoggedIn = true
+            await flushCoalescedToggles()
             await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
             startPollingLoop()
         } else {
@@ -269,6 +275,9 @@ final class FirestoreManager: ObservableObject {
 
     private func resetLocalDatabaseToSeed() {
         try? FileManager.default.removeItem(at: localCacheURL)
+        try? FileManager.default.removeItem(at: pendingTogglesURL)
+        pendingToggles.removeAll()
+        quotaBackoffUntil = .distantPast
         let today = LogicalDateService.logicalToday()
         self.selectedDate = today
         self.config = UserConfig(
@@ -282,7 +291,7 @@ final class FirestoreManager: ObservableObject {
         saveLocalSnapshot()
     }
 
-    // MARK: - Toggle Diario con Algoritmo de Coalescencia (350 ms Debounce + Epoch Guard)
+    // MARK: - Toggle Diario con Algoritmo de Coalescencia (350 ms Debounce + Epoch Guard + Respaldo en Disco)
     func toggleActivity(_ activityId: String) {
         guard isSelectedDateEditable else { return }
 
@@ -310,7 +319,7 @@ final class FirestoreManager: ObservableObject {
         monthlyLogs[ym] = log
         saveLocalSnapshot()
 
-        // Incrementar época de mutación y fusionar en el diccionario de coalescencia
+        // Incrementar época de mutación, fusionar y respaldar en disco ante fallos/offline/cuota
         mutationEpoch += 1
         lastLocalMutationAt = Date()
         let key = "\(ym):\(dk):\(activityId)"
@@ -321,6 +330,7 @@ final class FirestoreManager: ObservableObject {
             isCompleted: isNowCompleted,
             epoch: mutationEpoch
         )
+        savePendingTogglesToDisk()
 
         debounceTask?.cancel()
         debounceTask = Task { @MainActor in
@@ -330,7 +340,19 @@ final class FirestoreManager: ObservableObject {
         }
     }
 
+    func syncOnForeground() {
+        guard Date() >= quotaBackoffUntil,
+              Date().timeIntervalSince(lastFullPullAt) >= 20 else {
+            return
+        }
+        Task { @MainActor in
+            await flushCoalescedToggles()
+            await pullRemoteChanges(seedIfEmpty: false, ignoreCooldown: false)
+        }
+    }
+
     func forceSyncNow() {
+        quotaBackoffUntil = .distantPast
         Task { @MainActor in
             await flushCoalescedToggles()
             await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
@@ -338,7 +360,7 @@ final class FirestoreManager: ObservableObject {
     }
 
     private func flushCoalescedToggles() async {
-        guard !pendingToggles.isEmpty else { return }
+        guard !pendingToggles.isEmpty, Date() >= quotaBackoffUntil else { return }
         inFlightWrites += 1
         defer { inFlightWrites -= 1 }
 
@@ -421,6 +443,7 @@ final class FirestoreManager: ObservableObject {
                             pendingToggles.removeValue(forKey: k)
                         }
                     }
+                    savePendingTogglesToDisk()
                 } catch {
                     isOnline = false
                     syncStatusText = "Offline"
@@ -599,9 +622,70 @@ final class FirestoreManager: ObservableObject {
         return AttachmentItem(name: fileName, url: dlURL, type: type)
     }
 
-    // MARK: - Pull con Barrera de Época (Anti-Rebote)
+    // MARK: - Pull con Barrera de Época y Cuota Spark (1 lectura/min + backoff 429)
+    private func pullCurrentMonthLogsOnly() async {
+        guard Date() >= quotaBackoffUntil else { return }
+        guard pendingToggles.isEmpty && inFlightWrites == 0 else { return }
+        guard Date().timeIntervalSince(lastLocalMutationAt) >= 3.0 else { return }
+
+        let epochAtStart = mutationEpoch
+        let start = Date()
+        guard let token = await validIdToken(), let uid = currentUid else {
+            isOnline = false
+            syncStatusText = "Offline"
+            return
+        }
+
+        let today = LogicalDateService.logicalToday(rolloverHour: config.dayRolloverHour)
+        let ym = LogicalDateService.yearMonthKey(from: today)
+        let docId = LogicalDateService.documentId(from: today)
+        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activity_logs/\(docId)")!
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            isOnline = false
+            syncStatusText = "Offline"
+            return
+        }
+
+        if http.statusCode == 429 {
+            quotaBackoffUntil = Date().addingTimeInterval(300)
+            isOnline = false
+            syncStatusText = "Offline"
+            return
+        }
+
+        guard mutationEpoch == epochAtStart && pendingToggles.isEmpty else { return }
+
+        var latestOrigin = "iOS"
+        if http.statusCode == 404 {
+            monthlyLogs.removeValue(forKey: ym)
+        } else if (200..<300).contains(http.statusCode),
+                  let doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let (parsedMap, origin) = parseMonthlyLogs([doc])
+            if let monthLog = parsedMap[ym] ?? parsedMap.values.first {
+                monthlyLogs[ym] = monthLog
+            }
+            if !origin.isEmpty { latestOrigin = origin }
+        } else {
+            isOnline = false
+            syncStatusText = "Offline"
+            return
+        }
+
+        saveLocalSnapshot()
+        let ms = Int(Date().timeIntervalSince(start) * 1000)
+        isOnline = true
+        syncStatusText = "\(latestOrigin) · \(ms)ms"
+    }
+
     private func pullRemoteChanges(seedIfEmpty: Bool, ignoreCooldown: Bool) async {
         if !ignoreCooldown {
+            if Date() < quotaBackoffUntil { return }
             if !pendingToggles.isEmpty || inFlightWrites > 0 {
                 return
             }
@@ -620,14 +704,15 @@ final class FirestoreManager: ObservableObject {
 
         let baseURL = "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
 
-        if let catsJSON = try? await getJSON(url: URL(string: "\(baseURL)/categories?pageSize=100")!, token: token),
-           let docs = catsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
-            let parsed = parseCategories(docs)
-            if !parsed.isEmpty, mutationEpoch == epochAtStart {
-                self.categories = parsed.sorted { $0.order < $1.order }
+        if let catsJSON = try? await getJSON(url: URL(string: "\(baseURL)/categories?pageSize=100")!, token: token) {
+            if let docs = catsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
+                let parsed = parseCategories(docs)
+                if !parsed.isEmpty, mutationEpoch == epochAtStart {
+                    self.categories = parsed.sorted { $0.order < $1.order }
+                }
+            } else if seedIfEmpty {
+                await seedInitialData(uid: uid, token: token)
             }
-        } else if seedIfEmpty {
-            await seedInitialData(uid: uid, token: token)
         }
 
         if let actsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activities?pageSize=200")!, token: token),
@@ -640,13 +725,11 @@ final class FirestoreManager: ObservableObject {
 
         var latestOrigin = "iOS"
         guard let logsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activity_logs?pageSize=24")!, token: token) else {
-            // Error de red/HTTP: conservar logs locales sin desmarcar casillas
             isOnline = false
             syncStatusText = "Offline"
             return
         }
 
-        // Barrera de Época: Si el usuario tocó algo mientras descargábamos, descartar el pull
         guard mutationEpoch == epochAtStart && pendingToggles.isEmpty else {
             return
         }
@@ -673,6 +756,7 @@ final class FirestoreManager: ObservableObject {
         }
 
         saveLocalSnapshot()
+        lastFullPullAt = Date()
         let ms = Int(Date().timeIntervalSince(start) * 1000)
         self.isOnline = true
         self.syncStatusText = "\(latestOrigin) · \(ms)ms"
@@ -897,6 +981,10 @@ final class FirestoreManager: ObservableObject {
         req.httpMethod = "GET"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, http.statusCode == 429 {
+            quotaBackoffUntil = Date().addingTimeInterval(300)
+            throw URLError(.badServerResponse)
+        }
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw URLError(.badServerResponse)
@@ -911,6 +999,10 @@ final class FirestoreManager: ObservableObject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, http.statusCode == 429 {
+            quotaBackoffUntil = Date().addingTimeInterval(300)
+            throw URLError(.badServerResponse)
+        }
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
@@ -920,14 +1012,45 @@ final class FirestoreManager: ObservableObject {
     private func startPollingLoop() {
         pollTask?.cancel()
         pollTask = Task { @MainActor in
+            var tick = 0
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
                 if Task.isCancelled { break }
+                if Date() < quotaBackoffUntil { continue }
+
                 if !pendingToggles.isEmpty && Date().timeIntervalSince(lastLocalMutationAt) >= 0.35 {
                     await flushCoalescedToggles()
                 }
-                await pullRemoteChanges(seedIfEmpty: false, ignoreCooldown: false)
+                tick += 1
+                if tick % 10 == 0 {
+                    await pullRemoteChanges(seedIfEmpty: false, ignoreCooldown: false)
+                } else {
+                    await pullCurrentMonthLogsOnly()
+                }
             }
+        }
+    }
+
+    private func loadPendingTogglesFromDisk() {
+        guard FileManager.default.fileExists(atPath: pendingTogglesURL.path),
+              let data = try? Data(contentsOf: pendingTogglesURL),
+              let decoded = try? JSONDecoder().decode([PendingToggleEntry].self, from: data),
+              !decoded.isEmpty else {
+            return
+        }
+        var maxEpoch = mutationEpoch
+        for entry in decoded {
+            let key = "\(entry.yearMonth):\(entry.dayKey):\(entry.activityId)"
+            pendingToggles[key] = entry
+            if entry.epoch > maxEpoch { maxEpoch = entry.epoch }
+        }
+        mutationEpoch = maxEpoch
+    }
+
+    private func savePendingTogglesToDisk() {
+        let entries = Array(pendingToggles.values)
+        if let data = try? JSONEncoder().encode(entries) {
+            try? data.write(to: pendingTogglesURL, options: .atomic)
         }
     }
 
