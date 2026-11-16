@@ -1,10 +1,14 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using LiquidC.Windows.Core.Models;
 using LiquidC.Windows.Core.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 
 namespace LiquidC.Windows.ViewModels;
@@ -12,14 +16,16 @@ namespace LiquidC.Windows.ViewModels;
 public sealed record SolarIconOption(string Key, string Label, string PathData);
 
 /// <summary>
-/// Registro central de trazos vectoriales oficiales de Solar Icons (24x24) compartido entre menú lateral,
-/// tarjetas de categorías y selector de creación de categorías.
+/// Registro central de trazos vectoriales oficiales de Solar Icons (24x24) con escalado preciso de geometría
+/// para eliminar el desenfoque sub-píxel de Viewbox y unificar exactamente los íconos entre iOS y Windows.
 /// </summary>
 public static class SolarCategoryIcons
 {
+    private static readonly ConcurrentDictionary<(string Path, int MilliSize), string> ScaledCache = new();
+
     public static IReadOnlyList<SolarIconOption> Options { get; } =
     [
-        new("widget", "General", "M6.5 10.5C4.29086 10.5 2.5 8.70914 2.5 6.5C2.5 4.29086 4.29086 2.5 6.5 2.5C8.70914 2.5 10.5 4.29086 10.5 6.5C10.5 8.70914 8.70914 10.5 6.5 10.5Z M17.5 21.5C15.2909 21.5 13.5 19.7091 13.5 17.5C13.5 15.2909 15.2909 13.5 17.5 13.5C19.7091 13.5 21.5 15.2909 21.5 17.5C21.5 19.7091 19.7091 21.5 17.5 21.5Z M6.5 21.5C8.38562 21.5 9.32843 21.5 9.91421 20.9142C10.5 20.3284 10.5 19.3856 10.5 17.5C10.5 15.6144 10.5 14.6716 9.91421 14.0858C9.32843 13.5 8.38562 13.5 6.5 13.5C4.61438 13.5 3.67157 13.5 3.08579 14.0858C2.5 14.6716 2.5 15.6144 2.5 17.5C2.5 19.3856 2.5 20.3284 3.08579 20.9142C3.67157 21.5 4.61438 21.5 6.5 21.5Z M17.5 10.5C19.3856 10.5 20.3284 10.5 20.9142 9.91421C21.5 9.32843 21.5 8.38562 21.5 6.5C21.5 4.61438 21.5 3.67157 20.9142 3.08579C20.3284 2.5 19.3856 2.5 17.5 2.5C15.6144 2.5 14.6716 2.5 14.0858 3.08579C13.5 3.67157 13.5 4.61438 13.5 6.5C13.5 8.38562 13.5 9.32843 14.0858 9.91421C14.6716 10.5 15.6144 10.5 17.5 10.5Z"),
+        new("widget", "General", "M6.5 10.5C4.29086 10.5 2.5 8.70914 2.5 6.5C2.5 4.29086 4.29086 2.5 6.5 2.5C8.70914 2.5 10.5 4.29086 10.5 6.5C10.5 8.70914 8.70914 10.5 6.5 10.5Z M17.5 21.5C15.2909 21.5 13.5 19.7091 13.5 17.5C13.5 15.2909 15.2909 13.5 17.5 13.5C19.7091 13.5 21.5 15.2909 21.5 17.5C21.5 19.7091 19.7091 21.5 17.5 21.5Z M6.5 21.5C8.38562 21.5 9.32843 21.5 9.91421 20.9142C10.5 20.3284 10.5 19.3856 10.5 17.5C10.5 15.6144 10.5 14.6716 9.91421 14.0858C9.32843 13.5 8.38562 13.5 6.5 13.5C4.61438 13.5 3.67157 13.5 3.08579 14.0858C2.5 14.6716 2.5 15.6144 2.5 17.5C2.5 19.3856 2.5 20.3284 3.08579 20.9142C3.67157 21.5 4.61438 21.5 6.5 21.5Z M17.5 10.5C19.3856 10.5 20.3284 10.5 20.9142 9.91421C21.5 9.32843 21.5 8.38562 21.5 6.5C21.5 4.61438 21.5 3.67157 20.9142 3.08579C20.3284 2.5 19.3856 2.5 17.5 2.5C15.6144 2.5 14.6716 2.5 14.0858 3.08579C13.5 3.67157 13.5 4.61438 13.5 6.5C13.5 8.3856 13.5 9.32843 14.0858 9.91421C14.6716 10.5 15.6144 10.5 17.5 10.5Z"),
         new("dumbbell", "Física", "M8.35363 12.1646L12.166 8.35225 M15.27 11.4563L11.4573 15.2685 M12.5684 20.5684C11.6642 21.4726 11.2121 21.9247 10.6601 21.9892C10.5368 22.0036 10.4123 22.0036 10.2891 21.9892C9.73699 21.9247 9.28489 21.4726 8.3807 20.5684L3.43157 15.6193C2.52737 14.7151 2.07528 14.263 2.0108 13.7109C1.9964 13.5877 1.9964 13.4632 2.0108 13.3399C2.07528 12.7879 2.52737 12.3358 3.43156 11.4316C4.33575 10.5274 4.78785 10.0753 5.33994 10.0108C5.46318 9.9964 5.58768 9.9964 5.71092 10.0108C6.26301 10.0753 6.71511 10.5274 7.6193 11.4316L12.5684 16.3807C13.4726 17.2849 13.9247 17.737 13.9892 18.2891C14.0036 18.4123 14.0036 18.5368 13.9892 18.6601C13.9247 19.2121 13.4726 19.6642 12.5684 20.5684Z M20.5684 12.5684C19.6642 13.4726 19.2121 13.9247 18.6601 13.9892C18.5368 14.0036 18.4123 14.0036 18.2891 13.9892C17.737 13.9247 17.2849 13.4726 16.3807 12.5684L11.4316 7.6193C10.5274 6.71511 10.0753 6.26301 10.0108 5.71092C9.9964 5.58768 9.9964 5.46318 10.0108 5.33994C10.0753 4.78785 10.5274 4.33575 11.4316 3.43156C12.3358 2.52737 12.7879 2.07528 13.3399 2.0108C13.4632 1.9964 13.5877 1.9964 13.7109 2.0108C14.263 2.07528 14.7151 2.52737 15.6193 3.43156L20.5684 8.3807C21.4726 9.28489 21.9247 9.73699 21.9892 10.2891C22.0036 10.4123 22.0036 10.5368 21.9892 10.6601C21.9247 11.2121 21.4726 11.6642 20.5684 12.5684Z M18.0195 2.49829L21.1235 5.6023 M2.49805 18.0182L5.60206 21.1222"),
         new("code_square", "Código", "M15.5 9L15.6716 9.17157C17.0049 10.5049 17.6716 11.1716 17.6716 12C17.6716 12.8284 17.0049 13.4951 15.6716 14.8284L15.5 15 M13.2939 7.17038L11.9998 12L10.7058 16.8296 M8.4997 9L8.32813 9.17157C6.99479 10.5049 6.32812 11.1716 6.32812 12C6.32812 12.8284 6.99479 13.4951 8.32813 14.8284L8.4997 15 M12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z"),
         new("book_bookmark", "Estudio", "M10 22H14C16.8284 22 18.2426 22 19.1213 21.1213C20 20.2426 20 18.8284 20 16V8C20 5.17157 20 3.75736 19.1213 2.87868C18.2426 2 16.8284 2 14 2H10C7.17157 2 5.75736 2 4.87868 2.87868C4 3.75736 4 5.17157 4 8V16C4 18.8284 4 20.2426 4.87868 21.1213C5.75736 22 7.17157 22 10 22Z M7 16V2.5 M13 16V19.5309C13 19.8065 13 19.9443 12.9051 20C12.8103 20.0557 12.6806 19.9941 12.4211 19.8708L11.1789 19.2808C11.0911 19.2391 11.0472 19.2182 11 19.2182C10.9528 19.2182 10.9089 19.2391 10.8211 19.2808L9.57889 19.8708C9.31943 19.9941 9.18971 20.0557 9.09485 20C9 19.9443 9 19.8065 9 19.5309V16.45 M19.9995 16H7.89761C6.96764 16 6.50265 16 6.12115 16.1022C5.08587 16.3796 4.29889 17.109 4.02148 18.1443"),
@@ -53,37 +59,125 @@ public static class SolarCategoryIcons
 
     public static string GetPath(string iconKey)
         => Options.FirstOrDefault(o => o.Key == iconKey)?.PathData ?? Options[0].PathData;
+
+    /// <summary>
+    /// Pre-escala cualquier trazo SVG 24x24 al tamaño exacto de destino (p. ej. 14, 16, 18, 20 DIPs)
+    /// manteniendo un StrokeThickness constante de ~1.6 DIPs sin escalado borroso por Viewbox.
+    /// </summary>
+    public static string ScalePathData(string svg24, double targetSize)
+    {
+        int milli = (int)Math.Round(targetSize * 1000);
+        return ScaledCache.GetOrAdd((svg24, milli), static key => ScaleSvg24Internal(key.Path, key.MilliSize / 1000.0));
+    }
+
+    private static string ScaleSvg24Internal(string svg, double targetSize)
+    {
+        double scale = targetSize / 24.0;
+        var sb = new StringBuilder(svg.Length);
+        var numBuf = new StringBuilder(16);
+
+        void FlushNumber()
+        {
+            if (numBuf.Length == 0) return;
+            if (double.TryParse(numBuf.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val))
+            {
+                double scaled = val * scale;
+                sb.Append(scaled.ToString("0.###", CultureInfo.InvariantCulture));
+            }
+            numBuf.Clear();
+        }
+
+        foreach (char ch in svg)
+        {
+            if (ch is 'M' or 'L' or 'H' or 'V' or 'C' or 'Z' or 'm' or 'l' or 'h' or 'v' or 'c' or 'z')
+            {
+                FlushNumber();
+                sb.Append(ch);
+            }
+            else if (ch == '-')
+            {
+                FlushNumber();
+                numBuf.Append(ch);
+            }
+            else if (ch is ' ' or ',' or '\n' or '\t')
+            {
+                FlushNumber();
+                sb.Append(ch);
+            }
+            else if (char.IsAsciiDigit(ch) || ch == '.')
+            {
+                numBuf.Append(ch);
+            }
+        }
+        FlushNumber();
+        return sb.ToString();
+    }
+}
+
+public static class SolarSystemIcons
+{
+    public static string Widget18 { get; } = SolarCategoryIcons.ScalePathData(SolarCategoryIcons.GetPath("widget"), 18);
+    public static string Archive18 { get; } = SolarCategoryIcons.ScalePathData("M10 22H14C16.8003 22 18.2004 22 19.27 21.455C20.2108 20.9757 20.9757 20.2108 21.455 19.27C22 18.2004 22 16.8003 22 14C22 11.1997 22 9.7996 21.455 8.73C20.9757 7.7892 20.2108 7.0243 19.27 6.545C18.2004 6 16.8003 6 14 6H10C7.1997 6 5.7996 6 4.73 6.545C3.7892 7.0243 3.0243 7.7892 2.545 8.73C2 9.7996 2 11.1997 2 14C2 16.8003 2 18.2004 2.545 19.27C3.0243 20.2108 3.7892 20.9757 4.73 21.455C5.7996 22 7.1997 22 10 22Z M9.5 14.4L10.9286 16L14.5 12 M21.9993 12C21.9993 7.286 21.9993 4.9289 20.5348 3.4645C19.0704 2 16.7133 2 11.9993 2C7.2853 2 4.9282 2 3.4638 3.4645C1.9993 4.9289 1.9993 7.286 1.9993 12", 18);
+    public static string Settings18 { get; } = SolarCategoryIcons.ScalePathData("M12 15C13.6569 15 15 13.6569 15 12C15 10.3431 13.6569 9 12 9C10.3431 9 9 10.3431 9 12C9 13.6569 10.3431 15 12 15Z M12.0005 2C12.9324 2 13.3983 2 13.7658 2.15224C14.2559 2.35523 14.6452 2.74458 14.8482 3.23463C14.9409 3.45833 14.9772 3.71848 14.9914 4.09794C15.0122 4.65566 15.2982 5.17191 15.7816 5.45096C16.2649 5.73002 16.855 5.71959 17.3484 5.4588C17.6841 5.28136 17.9276 5.18269 18.1676 5.15109C18.6935 5.08185 19.2254 5.22436 19.6462 5.54727C19.9618 5.78945 20.1948 6.19297 20.6607 7C21.1267 7.80703 21.3596 8.21055 21.4116 8.60497C21.4808 9.13087 21.3383 9.66273 21.0154 10.0835C20.868 10.2757 20.6608 10.4371 20.3392 10.6392C19.8667 10.9361 19.5626 11.4418 19.5626 11.9999C19.5626 12.558 19.8666 13.0639 20.3392 13.3608C20.6607 13.5628 20.8679 13.7243 21.0153 13.9164C21.3382 14.3372 21.4807 14.8691 21.4115 15.395C21.3595 15.7894 21.1266 16.1929 20.6606 16.9999C20.1947 17.807 19.9617 18.2105 19.6461 18.4527C19.2253 18.7756 18.6934 18.9181 18.1675 18.8488C17.9275 18.8172 17.6841 18.7186 17.3484 18.5412C16.8549 18.2804 16.2648 18.2699 15.7815 18.549C15.2982 18.8281 15.0122 19.3443 14.9914 19.902C14.9772 20.2815 14.9409 20.5417 14.8482 20.7654C14.6452 21.2554 14.2559 21.6448 13.7658 21.8478C13.3983 22 12.9324 22 12.0005 22C11.0686 22 10.6027 22 10.2351 21.8478C9.74505 21.6448 9.35571 21.2554 9.15272 20.7654C9.06006 20.5417 9.0238 20.2815 9.0096 19.9021C8.98874 19.3443 8.70273 18.8281 8.21939 18.549C7.73605 18.27 7.14596 18.2804 6.65253 18.5412C6.31681 18.7186 6.07338 18.8173 5.83333 18.8489C5.30743 18.9181 4.77557 18.7756 4.35475 18.4527C4.03913 18.2106 3.80616 17.807 3.34022 17C2.87428 16.193 2.64131 15.7894 2.58938 15.395C2.52015 14.8691 2.66266 14.3373 2.98557 13.9165C3.13297 13.7244 3.34013 13.5629 3.66167 13.3608C4.13424 13.0639 4.43832 12.5581 4.43835 12C4.43838 11.4419 4.13429 10.936 3.66167 10.639C3.34019 10.437 3.13305 10.2756 2.98566 10.0835C2.66276 9.66266 2.52025 9.1308 2.58948 8.60491C2.64141 8.21048 2.87438 7.80697 3.34032 6.99993C3.80626 6.1929 4.03923 5.78938 4.35485 5.5472C4.77567 5.22429 5.30753 5.08178 5.83342 5.15102C6.07349 5.18262 6.31693 5.2813 6.65268 5.45876C7.14608 5.71954 7.73612 5.72996 8.21943 5.45093C8.70274 5.17189 8.98875 4.65568 9.0096 4.09799C9.02379 3.7185 9.06005 3.45834 9.15272 3.23463C9.35571 2.74458 9.74505 2.35523 10.2351 2.15224C10.6027 2 11.0686 2 12.0005 2Z", 18);
+    public static string Logout18 { get; } = SolarCategoryIcons.ScalePathData("M9.002 7C9.0141 4.825 9.1105 3.6471 9.8789 2.8787C10.7576 2 12.1718 2 15.0002 2H16.0002C18.8286 2 20.2429 2 21.1215 2.8787C22.0002 3.7574 22.0002 5.1716 22.0002 8V16C22.0002 18.8284 22.0002 20.2426 21.1215 21.1213C20.2429 22 18.8286 22 16.0002 22H15.0002C12.1718 22 10.7576 22 9.8789 21.1213C9.1105 20.3529 9.0141 19.175 9.002 17 M15 12H2 M5.5 15L2 12L5.5 9", 18);
+    public static string Calendar14 { get; } = SolarCategoryIcons.ScalePathData("M10 21.75H14C17.7712 21.75 19.6569 21.75 20.8284 20.5784C22 19.4069 22 17.5212 22 13.75V11.75C22 7.9788 22 6.0932 20.8284 4.9216C19.6569 3.75 17.7712 3.75 14 3.75H10C6.2288 3.75 4.3432 3.75 3.1716 4.9216C2 6.0932 2 7.9788 2 11.75V13.75C2 17.5212 2 19.4069 3.1716 20.5784C4.3432 21.75 6.2288 21.75 10 21.75Z M2.0352 8.75H21.965 M7 3.785V2.25 M17 3.785V2.25", 14);
+    public static string Plus18 { get; } = SolarCategoryIcons.ScalePathData("M12 6V18 M6 12H18", 18);
+    public static string Plus14 { get; } = SolarCategoryIcons.ScalePathData("M12 6V18 M6 12H18", 14);
+    public static string Chart16 { get; } = SolarCategoryIcons.ScalePathData("M12 22C7.286 22 4.9289 22 3.4645 20.5355C2 19.0711 2 16.714 2 12C2 7.286 2 4.9289 3.4645 3.4645C4.9289 2 7.286 2 12 2C16.714 2 19.0711 2 20.5355 3.4645C22 4.9289 22 7.286 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z M7 18V9 M12 18V6 M17 18V13", 16);
+    public static string Check14 { get; } = SolarCategoryIcons.ScalePathData("M5.5 12.5L9.8 17L18.5 7.5", 14);
+    public static string Doc15 { get; } = SolarCategoryIcons.ScalePathData("M11 22H13C16.7712 22 18.6569 22 19.8284 20.8284C21 19.6569 21 17.7712 21 14V10C21 6.2288 21 4.3432 19.8284 3.1716C18.6569 2 16.7712 2 13 2H11C7.2288 2 5.3432 2 4.1716 3.1716C3 4.3432 3 6.2288 3 10V14C3 17.7712 3 19.6569 4.1716 20.8284C5.3432 22 7.2288 22 11 22Z M8 12H16 M8 8H16 M8 16H13", 15);
+    public static string Pen14 { get; } = SolarCategoryIcons.ScalePathData("M22 10.5V12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.286 22 4.9289 22 3.4645 20.5355C2 19.0711 2 16.714 2 12C2 7.286 2 4.9289 3.4645 3.4645C4.9289 2 7.286 2 12 2H13.5 M17.3009 2.8062C18.3759 1.7313 20.1188 1.7313 21.1938 2.8062C22.2687 3.8812 22.2687 5.6242 21.1938 6.6991L13.7513 14.0926L8.4124 15.5876L9.9074 10.2487L17.3009 2.8062Z", 14);
+    public static string Close14 { get; } = SolarCategoryIcons.ScalePathData("M15 9L9 15 M9 9L15 15", 14);
+    public static string Mail16 { get; } = SolarCategoryIcons.ScalePathData("M10 20H14C17.7712 20 19.6569 20 20.8284 18.8284C22 17.6569 22 15.7712 22 12C22 8.2288 22 6.3432 20.8284 5.1716C19.6569 4 17.7712 4 14 4H10C6.2288 4 4.3432 4 3.1716 5.1716C2 6.3432 2 8.2288 2 12C2 15.7712 2 17.6569 3.1716 18.8284C4.3432 20 6.2288 20 10 20Z M6 8L8.1589 9.7991C9.9955 11.3296 10.9139 12.0949 12 12.0949C13.0861 12.0949 14.0045 11.3296 15.8411 9.7991L18 8", 16);
+    public static string Lock16 { get; } = SolarCategoryIcons.ScalePathData("M8 22H16C18.8284 22 20.2426 22 21.1213 21.1213C22 20.2426 22 18.8284 22 16C22 13.1716 22 11.7574 21.1213 10.8787C20.2426 10 18.8284 10 16 10H8C5.1716 10 3.7574 10 2.8787 10.8787C2 11.7574 2 13.1716 2 16C2 18.8284 2 20.2426 2.8787 21.1213C3.7574 22 5.1716 22 8 22Z M12 14V18 M6 10V8C6 4.6863 8.6863 2 12 2C15.3137 2 18 4.6863 18 8V10", 16);
 }
 
 public sealed class GridCellViewModel : ObservableObject
 {
-    private static readonly SolidColorBrush SelectedBorderBrush = new(Color.FromArgb(255, 184, 245, 0));
-    private static readonly SolidColorBrush TodayBorderBrush = new(Color.FromArgb(145, 184, 245, 0));
-    private static readonly SolidColorBrush FutureBorderBrush = new(Color.FromArgb(0, 0, 0, 0));
-    private static readonly SolidColorBrush PastBorderBrush = new(Color.FromArgb(18, 255, 255, 255));
+    public static readonly SolidColorBrush SelectedBorderBrush = new(Color.FromArgb(255, 184, 245, 0));
+    public static readonly SolidColorBrush TodayBorderBrush = new(Color.FromArgb(145, 184, 245, 0));
+    public static readonly SolidColorBrush FutureBorderBrush = new(Color.FromArgb(0, 0, 0, 0));
+    public static readonly SolidColorBrush PastBorderBrush = new(Color.FromArgb(18, 255, 255, 255));
 
-    private static readonly SolidColorBrush FutureLetterBrush = new(Color.FromArgb(72, 148, 153, 166));
-    private static readonly SolidColorBrush DarkLetterBrush = new(Color.FromArgb(235, 13, 14, 18));
-    private static readonly SolidColorBrush BrightLetterBrush = new(Color.FromArgb(235, 242, 244, 247));
-    private static readonly SolidColorBrush MutedLetterBrush = new(Color.FromArgb(165, 148, 153, 166));
+    public static readonly SolidColorBrush FutureLetterBrush = new(Color.FromArgb(72, 148, 153, 166));
+    public static readonly SolidColorBrush DarkLetterBrush = new(Color.FromArgb(235, 13, 14, 18));
+    public static readonly SolidColorBrush BrightLetterBrush = new(Color.FromArgb(235, 242, 244, 247));
+    public static readonly SolidColorBrush MutedLetterBrush = new(Color.FromArgb(165, 148, 153, 166));
 
-    private static readonly SolidColorBrush FutureFillBrush = new(Color.FromArgb(105, 30, 33, 41));
-    private static readonly SolidColorBrush EmptyPastFillBrush = new(Color.FromArgb(255, 44, 48, 61));
-    private static readonly SolidColorBrush Level1FillBrush = new(Color.FromArgb(90, 184, 245, 0));
-    private static readonly SolidColorBrush Level2FillBrush = new(Color.FromArgb(148, 184, 245, 0));
-    private static readonly SolidColorBrush Level3FillBrush = new(Color.FromArgb(204, 184, 245, 0));
-    private static readonly SolidColorBrush Level4FillBrush = new(Color.FromArgb(255, 184, 245, 0));
+    public static readonly SolidColorBrush FutureFillBrush = new(Color.FromArgb(105, 30, 33, 41));
+    public static readonly SolidColorBrush EmptyPastFillBrush = new(Color.FromArgb(255, 44, 48, 61));
+    public static readonly SolidColorBrush Level1FillBrush = new(Color.FromArgb(90, 184, 245, 0));
+    public static readonly SolidColorBrush Level2FillBrush = new(Color.FromArgb(148, 184, 245, 0));
+    public static readonly SolidColorBrush Level3FillBrush = new(Color.FromArgb(204, 184, 245, 0));
+    public static readonly SolidColorBrush Level4FillBrush = new(Color.FromArgb(255, 184, 245, 0));
 
+    private DateOnly _date;
+    private bool _isFuture;
+    private bool _isToday;
+    private bool _isEditable;
+    private bool _isCurrentWeek;
     private int _completedCount;
     private bool _isSelected;
     private double _weekOpacity = 1.0;
 
-    public DateOnly Date { get; init; }
+    public DateOnly Date
+    {
+        get => _date;
+        set
+        {
+            if (SetProperty(ref _date, value))
+            {
+                OnPropertyChanged(nameof(DateFormatted));
+                OnPropertyChanged(nameof(DayLetter));
+            }
+        }
+    }
+
     public string DateFormatted => Date.ToString("dddd dd MMM");
-    public bool IsFuture { get; init; }
-    public bool IsToday { get; init; }
-    public bool IsEditable { get; init; }
-    public bool IsCurrentWeek { get; init; }
+    public bool IsFuture { get => _isFuture; set => SetProperty(ref _isFuture, value); }
+    public bool IsToday { get => _isToday; set => SetProperty(ref _isToday, value); }
+    public bool IsEditable { get => _isEditable; set => SetProperty(ref _isEditable, value); }
+    public bool IsCurrentWeek { get => _isCurrentWeek; set => SetProperty(ref _isCurrentWeek, value); }
 
     public double WeekOpacity
     {
@@ -99,9 +193,6 @@ public sealed class GridCellViewModel : ObservableObject
 
     public double CellOpacity => IsSelected ? Math.Max(WeekOpacity, 0.92) : WeekOpacity;
 
-    /// <summary>
-    /// Mostrar la inicial del día (L, M, X, J, V, S, D) únicamente en las casillas de la semana actual.
-    /// </summary>
     public string DayLetter => !IsCurrentWeek
         ? string.Empty
         : Date.DayOfWeek switch
@@ -119,13 +210,7 @@ public sealed class GridCellViewModel : ObservableObject
     public int CompletedCount
     {
         get => _completedCount;
-        set
-        {
-            if (SetProperty(ref _completedCount, value))
-            {
-                NotifyBrushes();
-            }
-        }
+        set => SetProperty(ref _completedCount, value);
     }
 
     public bool IsSelected
@@ -136,7 +221,6 @@ public sealed class GridCellViewModel : ObservableObject
             if (SetProperty(ref _isSelected, value))
             {
                 OnPropertyChanged(nameof(CellOpacity));
-                NotifyBrushes();
             }
         }
     }
@@ -161,17 +245,9 @@ public sealed class GridCellViewModel : ObservableObject
         }
     }
 
-    public void NotifyBrushes()
-    {
-        OnPropertyChanged(nameof(CellFillBrush));
-        OnPropertyChanged(nameof(CellBorderBrush));
-        OnPropertyChanged(nameof(DayLetterForeground));
-    }
-
     private static SolidColorBrush GetNeonLimeBrush(int count, bool isFuture)
     {
         if (isFuture) return FutureFillBrush;
-
         return count switch
         {
             <= 0 => EmptyPastFillBrush,
@@ -183,19 +259,30 @@ public sealed class GridCellViewModel : ObservableObject
     }
 }
 
-public sealed class GridWeekColumnViewModel
-{
-    public int WeekIndex { get; init; }
-    public ObservableCollection<GridCellViewModel> Days { get; } = [];
-}
-
 public sealed class SidebarCategoryItemViewModel : ObservableObject
 {
+    private static readonly SolidColorBrush SelectedBgBrush = new(Color.FromArgb(38, 184, 245, 0));
+    private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
+    private static readonly SolidColorBrush SelectedFgBrush = new(Color.FromArgb(255, 184, 245, 0));
+    private static readonly SolidColorBrush MutedFgBrush = new(Color.FromArgb(255, 148, 153, 166));
+
     private bool _isSelected;
+    private string _name = string.Empty;
+    private string _solarIconPath18 = string.Empty;
 
     public required string Id { get; init; }
-    public required string Name { get; init; }
-    public required string SolarIconPath { get; init; }
+
+    public string Name
+    {
+        get => _name;
+        set => SetProperty(ref _name, value);
+    }
+
+    public string SolarIconPath18
+    {
+        get => _solarIconPath18;
+        set => SetProperty(ref _solarIconPath18, value);
+    }
 
     public bool IsSelected
     {
@@ -210,17 +297,18 @@ public sealed class SidebarCategoryItemViewModel : ObservableObject
         }
     }
 
-    public SolidColorBrush BackgroundBrush => IsSelected
-        ? new SolidColorBrush(Color.FromArgb(38, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
-
-    public SolidColorBrush ForegroundBrush => IsSelected
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 148, 153, 166));
+    public SolidColorBrush BackgroundBrush => IsSelected ? SelectedBgBrush : TransparentBrush;
+    public SolidColorBrush ForegroundBrush => IsSelected ? SelectedFgBrush : MutedFgBrush;
 }
 
 public sealed class ActivityRowViewModel : ObservableObject
 {
+    private static readonly SolidColorBrush NeonLimeBrush = new(Color.FromArgb(255, 184, 245, 0));
+    private static readonly SolidColorBrush DeepSurfaceBrush = new(Color.FromArgb(255, 18, 19, 24));
+    private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
+    private static readonly SolidColorBrush OutlineBrush = new(Color.FromArgb(255, 52, 56, 68));
+    private static readonly SolidColorBrush OnSurfaceBrush = new(Color.FromArgb(255, 242, 244, 247));
+
     private bool _isCompletedOnSelectedDate;
     private bool _canToggle = true;
 
@@ -252,29 +340,34 @@ public sealed class ActivityRowViewModel : ObservableObject
     }
 
     public Visibility CheckMarkVisibility => IsCompletedOnSelectedDate ? Visibility.Visible : Visibility.Collapsed;
-
-    public SolidColorBrush CheckIndicatorFill => IsCompletedOnSelectedDate
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 18, 19, 24));
-
-    public SolidColorBrush CheckIndicatorBorder => IsCompletedOnSelectedDate
-        ? new SolidColorBrush(Color.FromArgb(0, 0, 0, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 52, 56, 68));
-
-    public SolidColorBrush TitleForeground => IsCompletedOnSelectedDate
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 242, 244, 247));
+    public SolidColorBrush CheckIndicatorFill => IsCompletedOnSelectedDate ? NeonLimeBrush : DeepSurfaceBrush;
+    public SolidColorBrush CheckIndicatorBorder => IsCompletedOnSelectedDate ? TransparentBrush : OutlineBrush;
+    public SolidColorBrush TitleForeground => IsCompletedOnSelectedDate ? NeonLimeBrush : OnSurfaceBrush;
 }
 
 public sealed class CategoryGroupViewModel : ObservableObject
 {
-    private bool _isFilterActive;
+    private static readonly SolidColorBrush NeonLimeBrush = new(Color.FromArgb(255, 184, 245, 0));
+    private static readonly SolidColorBrush MutedBrush = new(Color.FromArgb(255, 148, 153, 166));
 
-    public required CategoryItem Model { get; init; }
-    public string Id => Model.Id;
-    public string Name => Model.Name;
-    public string UpperName => Model.Name.ToUpperInvariant();
-    public string SolarIconPath => SolarCategoryIcons.GetPath(SolarCategoryIcons.ResolveIconKey(Model));
+    private bool _isFilterActive;
+    private CategoryItem _model = new();
+
+    public required CategoryItem Model
+    {
+        get => _model;
+        set
+        {
+            _model = value;
+            OnPropertyChanged(nameof(UpperName));
+            OnPropertyChanged(nameof(SolarIconPath16));
+        }
+    }
+
+    public string Id => _model.Id;
+    public string Name => _model.Name;
+    public string UpperName => _model.Name.ToUpperInvariant();
+    public string SolarIconPath16 => SolarCategoryIcons.ScalePathData(SolarCategoryIcons.GetPath(SolarCategoryIcons.ResolveIconKey(_model)), 16);
 
     public bool IsFilterActive
     {
@@ -288,15 +381,28 @@ public sealed class CategoryGroupViewModel : ObservableObject
         }
     }
 
-    public SolidColorBrush HeaderForeground => IsFilterActive
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 148, 153, 166));
+    public SolidColorBrush HeaderForeground => IsFilterActive ? NeonLimeBrush : MutedBrush;
 
     public ObservableCollection<ActivityRowViewModel> Activities { get; } = [];
+
+    public void RefreshMetadata()
+    {
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(UpperName));
+        OnPropertyChanged(nameof(SolarIconPath16));
+    }
 }
 
 public sealed class DashboardViewModel : ObservableObject
 {
+    private static readonly SolidColorBrush OnlineDotBrush = new(Color.FromArgb(255, 184, 245, 0));
+    private static readonly SolidColorBrush OfflineDotBrush = new(Color.FromArgb(255, 239, 68, 68));
+    private static readonly SolidColorBrush PillActiveBgBrush = new(Color.FromArgb(255, 30, 33, 41));
+    private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
+    private static readonly SolidColorBrush NeonLimeBrush = new(Color.FromArgb(255, 184, 245, 0));
+    private static readonly SolidColorBrush MutedBrush = new(Color.FromArgb(255, 148, 153, 166));
+    private static readonly SolidColorBrush RailAllBgBrush = new(Color.FromArgb(38, 184, 245, 0));
+
     private readonly LocalCacheStore _cacheStore;
     private readonly FirebaseAuthRestService _authService;
     private readonly ResilientFirestoreWatcher _firestoreWatcher;
@@ -315,15 +421,18 @@ public sealed class DashboardViewModel : ObservableObject
     private bool _isSelectedDateEditable = true;
     private ActivityItem? _inspectedActivity;
 
-    private const int DesktopGridWeeks = 40;
+    public const int DesktopGridWeeks = 40;
+    public const int DaysPerWeek = 7;
 
-    public ObservableCollection<GridWeekColumnViewModel> GridColumns { get; } = [];
-    public ObservableCollection<CategoryGroupViewModel> ActiveCategoryGroups { get; } = [];
+    public GridCellViewModel[] GridCells { get; } = new GridCellViewModel[DesktopGridWeeks * DaysPerWeek];
+    public ObservableCollection<CategoryGroupViewModel> AllActiveCategoryGroups { get; } = [];
     public ObservableCollection<SidebarCategoryItemViewModel> SidebarCategories { get; } = [];
     public ObservableCollection<ActivityItem> ArchivedActivities { get; } = [];
     public ObservableCollection<string> SelectedDayReadOnlySummary { get; } = [];
 
-    public event Action? BentoLayoutInvalidated;
+    public event Action? GridCellsUpdated;
+    public event Action? CategoryPanelsUpdated;
+    public event Action? CategoryFilterChanged;
 
     public string CurrentUserEmailDisplay => string.IsNullOrWhiteSpace(_authService.CurrentEmail)
         ? "cuticraft@gmail.com"
@@ -393,36 +502,16 @@ public sealed class DashboardViewModel : ObservableObject
         }
     }
 
-    public SolidColorBrush SyncDotBrush => IsCloudOnline
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 239, 68, 68));
-
+    public SolidColorBrush SyncDotBrush => IsCloudOnline ? OnlineDotBrush : OfflineDotBrush;
     public bool IsTodaySelected => SelectedDate == LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
     public bool IsYesterdaySelected => SelectedDate == LogicalDateService.GetLogicalYesterday(_snapshot.Config.DayRolloverHour);
 
-    public SolidColorBrush TodayPillBackground => IsTodaySelected
-        ? new SolidColorBrush(Color.FromArgb(255, 30, 33, 41))
-        : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
-
-    public SolidColorBrush TodayPillForeground => IsTodaySelected
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 148, 153, 166));
-
-    public SolidColorBrush YesterdayPillBackground => IsYesterdaySelected
-        ? new SolidColorBrush(Color.FromArgb(255, 30, 33, 41))
-        : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
-
-    public SolidColorBrush YesterdayPillForeground => IsYesterdaySelected
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 148, 153, 166));
-
-    public SolidColorBrush RailAllBackground => string.IsNullOrEmpty(ActiveCategoryFilterId)
-        ? new SolidColorBrush(Color.FromArgb(38, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
-
-    public SolidColorBrush RailAllForeground => string.IsNullOrEmpty(ActiveCategoryFilterId)
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
-        : new SolidColorBrush(Color.FromArgb(255, 148, 153, 166));
+    public SolidColorBrush TodayPillBackground => IsTodaySelected ? PillActiveBgBrush : TransparentBrush;
+    public SolidColorBrush TodayPillForeground => IsTodaySelected ? NeonLimeBrush : MutedBrush;
+    public SolidColorBrush YesterdayPillBackground => IsYesterdaySelected ? PillActiveBgBrush : TransparentBrush;
+    public SolidColorBrush YesterdayPillForeground => IsYesterdaySelected ? NeonLimeBrush : MutedBrush;
+    public SolidColorBrush RailAllBackground => string.IsNullOrEmpty(ActiveCategoryFilterId) ? RailAllBgBrush : TransparentBrush;
+    public SolidColorBrush RailAllForeground => string.IsNullOrEmpty(ActiveCategoryFilterId) ? NeonLimeBrush : MutedBrush;
 
     public bool IsSelectedDateEditable
     {
@@ -466,6 +555,11 @@ public sealed class DashboardViewModel : ObservableObject
         _storageService = new FirebaseStorageRestService();
         _firestoreWatcher = new ResilientFirestoreWatcher(_cacheStore, _authService);
 
+        for (int i = 0; i < GridCells.Length; i++)
+        {
+            GridCells[i] = new GridCellViewModel();
+        }
+
         SelectedDate = LogicalDateService.GetLogicalToday();
 
         _firestoreWatcher.SyncTelemetryChanged += (online, shortStatus) =>
@@ -481,16 +575,25 @@ public sealed class DashboardViewModel : ObservableObject
         {
             _dispatcherQueue.TryEnqueue(() =>
             {
-                // Barrera en UI Thread: rechazar snapshots obsoletos si el usuario tocó una casilla en vuelo
                 if (_firestoreWatcher.CurrentMutationEpoch != epochAtStart || _firestoreWatcher.HasPendingToggles)
                 {
                     return;
                 }
                 _snapshot = remoteSnapshot;
+                if (remoteSnapshot.Config.SidebarCategoryIds is not null)
+                {
+                    _deviceSettings.SidebarCategoryIds = [.. remoteSnapshot.Config.SidebarCategoryIds];
+                }
+                else
+                {
+                    _deviceSettings.SidebarCategoryIds = null;
+                }
                 RebuildAllViewModels();
             });
         };
     }
+
+    public void SetWindowActive(bool isActive) => _firestoreWatcher.SetWindowActive(isActive);
 
     public async Task InitializeAsync()
     {
@@ -506,6 +609,10 @@ public sealed class DashboardViewModel : ObservableObject
         }
 
         _snapshot = await _cacheStore.LoadSnapshotAsync();
+        if (_snapshot.Config.SidebarCategoryIds is not null)
+        {
+            _deviceSettings.SidebarCategoryIds = [.. _snapshot.Config.SidebarCategoryIds];
+        }
         SelectedDate = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
         IsLoggedIn = true;
         RebuildAllViewModels();
@@ -550,36 +657,59 @@ public sealed class DashboardViewModel : ObservableObject
 
     public bool IsCategoryInSidebar(string categoryId)
     {
-        if (_deviceSettings.SidebarCategoryIds is null)
-        {
-            return true;
-        }
-        return _deviceSettings.SidebarCategoryIds.Contains(categoryId);
+        List<string>? ids = _snapshot.Config.SidebarCategoryIds ?? _deviceSettings.SidebarCategoryIds;
+        return ids is null || ids.Contains(categoryId);
     }
 
     public async Task UpdateSidebarCategoryIdsAsync(IEnumerable<string> enabledCategoryIds)
     {
-        _deviceSettings.SidebarCategoryIds = enabledCategoryIds.Distinct().ToList();
+        List<string> list = enabledCategoryIds.Distinct().ToList();
+        _deviceSettings.SidebarCategoryIds = list;
+        _snapshot.Config.SidebarCategoryIds = [.. list];
+        _snapshot.Config.UpdatedAt = DateTime.UtcNow.ToString("O");
+
         RebuildSidebarCategories();
         await _cacheStore.SaveDeviceSettingsAsync(_deviceSettings);
+        await _cacheStore.SaveSnapshotAsync(_snapshot);
+        await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+        {
+            Type = MutationType.UpdateConfig,
+            ConfigPayload = _snapshot.Config
+        });
     }
 
     public void SelectToday()
-    {
-        SelectedDate = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
-        RebuildAllViewModels();
-    }
+        => SwitchSelectedDateFast(LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour));
 
     public void SelectYesterday()
-    {
-        SelectedDate = LogicalDateService.GetLogicalYesterday(_snapshot.Config.DayRolloverHour);
-        RebuildAllViewModels();
-    }
+        => SwitchSelectedDateFast(LogicalDateService.GetLogicalYesterday(_snapshot.Config.DayRolloverHour));
 
     public void SelectGridDate(DateOnly date)
+        => SwitchSelectedDateFast(date);
+
+    private void SwitchSelectedDateFast(DateOnly newDate)
     {
-        SelectedDate = date;
-        RebuildAllViewModels();
+        SelectedDate = newDate;
+        int rollover = _snapshot.Config.DayRolloverHour;
+        IsSelectedDateEditable = LogicalDateService.IsEditable(newDate, rollover);
+
+        foreach (GridCellViewModel cell in GridCells)
+        {
+            cell.IsSelected = cell.Date == newDate;
+        }
+
+        HashSet<string> completedIds = GetCompletedActivityIdsForDate(newDate);
+        foreach (CategoryGroupViewModel group in AllActiveCategoryGroups)
+        {
+            foreach (ActivityRowViewModel row in group.Activities)
+            {
+                row.IsCompletedOnSelectedDate = completedIds.Contains(row.Id);
+                row.CanToggle = IsSelectedDateEditable;
+            }
+        }
+
+        RefreshSelectedDaySummary();
+        GridCellsUpdated?.Invoke();
     }
 
     public void OpenReadOnlyInspector(ActivityItem activity)
@@ -588,18 +718,23 @@ public sealed class DashboardViewModel : ObservableObject
     public void CloseReadOnlyInspector()
         => InspectedActivity = null;
 
+    /// <summary>
+    /// Cambio instantáneo (&lt; 1ms) de filtro de categoría sin destruir ni reconstruir tarjetas ni celdas de la grilla.
+    /// </summary>
     public void ToggleCategoryFilter(string? categoryId)
     {
-        if (string.IsNullOrEmpty(categoryId) || ActiveCategoryFilterId == categoryId)
+        ActiveCategoryFilterId = (string.IsNullOrEmpty(categoryId) || ActiveCategoryFilterId == categoryId)
+            ? null
+            : categoryId;
+
+        foreach (CategoryGroupViewModel group in AllActiveCategoryGroups)
         {
-            ActiveCategoryFilterId = null;
-        }
-        else
-        {
-            ActiveCategoryFilterId = categoryId;
+            group.IsFilterActive = ActiveCategoryFilterId == group.Id;
         }
 
-        RebuildAllViewModels();
+        RefreshGridCellCountsInPlace();
+        GridCellsUpdated?.Invoke();
+        CategoryFilterChanged?.Invoke();
     }
 
     public async Task ForceCloudSyncAsync()
@@ -648,6 +783,7 @@ public sealed class DashboardViewModel : ObservableObject
         row.IsCompletedOnSelectedDate = newState;
         UpdateSingleGridCellCount(SelectedDate);
         RefreshSelectedDaySummary();
+        GridCellsUpdated?.Invoke();
 
         _firestoreWatcher.RegisterRapidToggle(ym, dayKey, row.Id, newState);
         await _cacheStore.SaveSnapshotAsync(_snapshot);
@@ -725,10 +861,18 @@ public sealed class DashboardViewModel : ObservableObject
     public async Task UpdateCategoryIconAsync(string categoryId, string iconKey)
     {
         CategoryItem? cat = _snapshot.Categories.FirstOrDefault(c => c.Id == categoryId);
-        if (cat is null || cat.Icon == iconKey) return;
+        if (cat is null || string.Equals(cat.Icon, iconKey, StringComparison.Ordinal)) return;
 
         cat.Icon = iconKey;
-        RebuildAllViewModels();
+
+        SidebarCategoryItemViewModel? sideVm = SidebarCategories.FirstOrDefault(s => s.Id == categoryId);
+        if (sideVm is not null)
+        {
+            sideVm.SolarIconPath18 = SolarCategoryIcons.ScalePathData(SolarCategoryIcons.GetPath(SolarCategoryIcons.ResolveIconKey(cat)), 18);
+        }
+
+        CategoryGroupViewModel? groupVm = AllActiveCategoryGroups.FirstOrDefault(g => g.Id == categoryId);
+        groupVm?.RefreshMetadata();
 
         await _cacheStore.SaveSnapshotAsync(_snapshot);
         await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
@@ -736,6 +880,32 @@ public sealed class DashboardViewModel : ObservableObject
             Type = MutationType.UpsertCategory,
             CategoryPayload = cat
         });
+    }
+
+    public async Task MoveCategoryOrderAsync(string categoryId, int delta)
+    {
+        var ordered = _snapshot.Categories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
+        int idx = ordered.FindIndex(c => c.Id == categoryId);
+        int targetIdx = idx + delta;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= ordered.Count) return;
+
+        (ordered[idx], ordered[targetIdx]) = (ordered[targetIdx], ordered[idx]);
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].Order = i + 1;
+        }
+
+        RebuildAllViewModels();
+        await _cacheStore.SaveSnapshotAsync(_snapshot);
+
+        foreach (CategoryItem cat in ordered)
+        {
+            await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+            {
+                Type = MutationType.UpsertCategory,
+                CategoryPayload = cat
+            });
+        }
     }
 
     public async Task CreateCategoryAsync(string categoryName, string iconKey = "widget")
@@ -755,10 +925,18 @@ public sealed class DashboardViewModel : ObservableObject
 
         _snapshot.Categories.Add(category);
 
-        if (_deviceSettings.SidebarCategoryIds is not null && !_deviceSettings.SidebarCategoryIds.Contains(category.Id))
+        List<string>? currentSidebar = _snapshot.Config.SidebarCategoryIds ?? _deviceSettings.SidebarCategoryIds;
+        if (currentSidebar is not null && !currentSidebar.Contains(category.Id))
         {
-            _deviceSettings.SidebarCategoryIds.Add(category.Id);
+            currentSidebar.Add(category.Id);
+            _snapshot.Config.SidebarCategoryIds = [.. currentSidebar];
+            _deviceSettings.SidebarCategoryIds = [.. currentSidebar];
             await _cacheStore.SaveDeviceSettingsAsync(_deviceSettings);
+            await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+            {
+                Type = MutationType.UpdateConfig,
+                ConfigPayload = _snapshot.Config
+            });
         }
 
         RebuildAllViewModels();
@@ -771,7 +949,7 @@ public sealed class DashboardViewModel : ObservableObject
         });
     }
 
-    private void RebuildGridColumns()
+    private void SyncGridCellsInPlace()
     {
         int rollover = _snapshot.Config.DayRolloverHour;
         DateOnly logicalToday = LogicalDateService.GetLogicalToday(rollover);
@@ -781,41 +959,31 @@ public sealed class DashboardViewModel : ObservableObject
         DateOnly firstUse = LogicalDateService.ParseDateOrToday(_snapshot.Config.FirstUseDate, rollover);
         IReadOnlyList<DateOnly> gridDates = LogicalDateService.GetProgressiveGridDates(firstUse, logicalToday, DesktopGridWeeks);
 
-        GridColumns.Clear();
-        int weekIdx = 0;
-        GridWeekColumnViewModel? currentColumn = null;
-
-        foreach (DateOnly date in gridDates)
+        int countTotal = Math.Min(GridCells.Length, gridDates.Count);
+        for (int i = 0; i < countTotal; i++)
         {
-            if (currentColumn is null || currentColumn.Days.Count == 7)
-            {
-                currentColumn = new GridWeekColumnViewModel { WeekIndex = weekIdx++ };
-                GridColumns.Add(currentColumn);
-            }
-
-            int count = ComputeCompletedCountForDate(date, ActiveCategoryFilterId);
-            bool isCurrentWeek = date >= currentMonday && date <= currentSunday;
-            currentColumn.Days.Add(new GridCellViewModel
-            {
-                Date = date,
-                IsFuture = date > logicalToday,
-                IsToday = date == logicalToday,
-                IsEditable = LogicalDateService.IsEditable(date, rollover),
-                IsCurrentWeek = isCurrentWeek,
-                CompletedCount = count,
-                IsSelected = date == SelectedDate
-            });
-        }
-
-        int totalWeeks = GridColumns.Count;
-        for (int i = 0; i < totalWeeks; i++)
-        {
-            double t = totalWeeks <= 1 ? 1.0 : (double)i / (totalWeeks - 1);
+            DateOnly date = gridDates[i];
+            int colIdx = i / DaysPerWeek;
+            double t = DesktopGridWeeks <= 1 ? 1.0 : (double)colIdx / (DesktopGridWeeks - 1);
             double weekOpacity = 0.20 + 0.80 * Math.Pow(t, 1.35);
-            foreach (GridCellViewModel cell in GridColumns[i].Days)
-            {
-                cell.WeekOpacity = weekOpacity;
-            }
+
+            GridCellViewModel cell = GridCells[i];
+            cell.Date = date;
+            cell.IsFuture = date > logicalToday;
+            cell.IsToday = date == logicalToday;
+            cell.IsEditable = LogicalDateService.IsEditable(date, rollover);
+            cell.IsCurrentWeek = date >= currentMonday && date <= currentSunday;
+            cell.CompletedCount = cell.IsFuture ? 0 : ComputeCompletedCountForDate(date, ActiveCategoryFilterId);
+            cell.IsSelected = date == SelectedDate;
+            cell.WeekOpacity = weekOpacity;
+        }
+    }
+
+    private void RefreshGridCellCountsInPlace()
+    {
+        foreach (GridCellViewModel cell in GridCells)
+        {
+            cell.CompletedCount = cell.IsFuture ? 0 : ComputeCompletedCountForDate(cell.Date, ActiveCategoryFilterId);
         }
     }
 
@@ -829,11 +997,12 @@ public sealed class DashboardViewModel : ObservableObject
                 continue;
             }
 
+            string path24 = SolarCategoryIcons.GetPath(SolarCategoryIcons.ResolveIconKey(cat));
             SidebarCategories.Add(new SidebarCategoryItemViewModel
             {
                 Id = cat.Id,
                 Name = cat.Name,
-                SolarIconPath = SolarCategoryIcons.GetPath(SolarCategoryIcons.ResolveIconKey(cat)),
+                SolarIconPath18 = SolarCategoryIcons.ScalePathData(path24, 18),
                 IsSelected = ActiveCategoryFilterId == cat.Id
             });
         }
@@ -846,20 +1015,14 @@ public sealed class DashboardViewModel : ObservableObject
         NotifyDaySelectorBrushes();
         NotifyRailBrushes();
 
-        RebuildGridColumns();
+        SyncGridCellsInPlace();
         RebuildSidebarCategories();
 
         HashSet<string> completedOnSelected = GetCompletedActivityIdsForDate(SelectedDate);
 
-        ActiveCategoryGroups.Clear();
-
+        AllActiveCategoryGroups.Clear();
         foreach (CategoryItem cat in _snapshot.Categories.Where(c => !c.IsArchived).OrderBy(c => c.Order))
         {
-            if (!string.IsNullOrEmpty(ActiveCategoryFilterId) && ActiveCategoryFilterId != cat.Id)
-            {
-                continue;
-            }
-
             var groupVm = new CategoryGroupViewModel
             {
                 Model = cat,
@@ -878,7 +1041,7 @@ public sealed class DashboardViewModel : ObservableObject
                 });
             }
 
-            ActiveCategoryGroups.Add(groupVm);
+            AllActiveCategoryGroups.Add(groupVm);
         }
 
         ArchivedActivities.Clear();
@@ -888,7 +1051,8 @@ public sealed class DashboardViewModel : ObservableObject
         }
 
         RefreshSelectedDaySummary();
-        BentoLayoutInvalidated?.Invoke();
+        GridCellsUpdated?.Invoke();
+        CategoryPanelsUpdated?.Invoke();
     }
 
     private void NotifyDaySelectorBrushes()
@@ -913,15 +1077,12 @@ public sealed class DashboardViewModel : ObservableObject
 
     private void UpdateSingleGridCellCount(DateOnly date)
     {
-        foreach (GridWeekColumnViewModel col in GridColumns)
+        foreach (GridCellViewModel cell in GridCells)
         {
-            foreach (GridCellViewModel cell in col.Days)
+            if (cell.Date == date)
             {
-                if (cell.Date == date)
-                {
-                    cell.CompletedCount = ComputeCompletedCountForDate(date, ActiveCategoryFilterId);
-                    return;
-                }
+                cell.CompletedCount = cell.IsFuture ? 0 : ComputeCompletedCountForDate(date, ActiveCategoryFilterId);
+                return;
             }
         }
     }

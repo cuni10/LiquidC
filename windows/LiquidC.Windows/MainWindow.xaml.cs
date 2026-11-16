@@ -1,13 +1,16 @@
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using LiquidC.Windows.Core.Models;
 using LiquidC.Windows.Core.Services;
 using LiquidC.Windows.ViewModels;
 using Microsoft.UI;
-using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -26,8 +29,16 @@ public sealed partial class MainWindow : Window
     private const double DefaultWindowDipWidth = 1240.0;
     private const double DefaultWindowDipHeight = 780.0;
 
+    private static readonly SolidColorBrush HoverBorderBrush = new(global::Windows.UI.Color.FromArgb(170, 184, 245, 0));
+
     private IntPtr _hWnd;
     private SubclassProc? _subclassDelegate;
+
+    private readonly Border[] _gridCellBorders = new Border[DashboardViewModel.DesktopGridWeeks * DashboardViewModel.DaysPerWeek];
+    private readonly TextBlock?[] _gridCellLetters = new TextBlock?[DashboardViewModel.DesktopGridWeeks * DashboardViewModel.DaysPerWeek];
+    private readonly Dictionary<string, FrameworkElement> _categoryCardPool = [];
+    private int _currentCategoryColumns = -1;
+    private Border? _pressedCellBorder;
 
     public DashboardViewModel ViewModel { get; }
 
@@ -36,8 +47,11 @@ public sealed partial class MainWindow : Window
         this.InitializeComponent();
 
         ViewModel = new DashboardViewModel(DispatcherQueue);
-        ViewModel.BentoLayoutInvalidated += OnBentoLayoutInvalidated;
+        ViewModel.GridCellsUpdated += OnGridCellsUpdated;
+        ViewModel.CategoryPanelsUpdated += OnCategoryPanelsUpdated;
+        ViewModel.CategoryFilterChanged += OnCategoryFilterChanged;
 
+        InitializeActivityGridVisuals();
         ConfigureWindowAndBackdrop();
         _ = InitializeViewModelAndWallpaperAsync();
     }
@@ -53,12 +67,315 @@ public sealed partial class MainWindow : Window
 
         this.Activated += async (_, args) =>
         {
-            if (args.WindowActivationState != WindowActivationState.Deactivated && ViewModel.IsLoggedIn)
+            bool active = args.WindowActivationState != WindowActivationState.Deactivated;
+            ViewModel.SetWindowActive(active);
+            if (active && ViewModel.IsLoggedIn)
             {
                 await ViewModel.OnWindowActivatedAsync();
             }
         };
         this.Closed += (_, _) => DetachMinMaxWindowSubclass();
+    }
+
+    private void InitializeActivityGridVisuals()
+    {
+        ActivityGridCanvas.ColumnDefinitions.Clear();
+        ActivityGridCanvas.RowDefinitions.Clear();
+        ActivityGridCanvas.Children.Clear();
+
+        for (int c = 0; c < DashboardViewModel.DesktopGridWeeks; c++)
+        {
+            ActivityGridCanvas.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+        }
+        for (int r = 0; r < DashboardViewModel.DaysPerWeek; r++)
+        {
+            ActivityGridCanvas.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
+        }
+
+        for (int idx = 0; idx < _gridCellBorders.Length; idx++)
+        {
+            int col = idx / DashboardViewModel.DaysPerWeek;
+            int row = idx % DashboardViewModel.DaysPerWeek;
+
+            var cellBorder = new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(5),
+                BorderThickness = new Thickness(1.15),
+                Tag = idx
+            };
+
+            if (col == DashboardViewModel.DesktopGridWeeks - 1)
+            {
+                var letterTb = new TextBlock
+                {
+                    FontSize = 9,
+                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    UseLayoutRounding = true
+                };
+                cellBorder.Child = letterTb;
+                _gridCellLetters[idx] = letterTb;
+            }
+
+            cellBorder.PointerEntered += OnGridCellPointerEntered;
+            cellBorder.PointerExited += OnGridCellPointerExited;
+            cellBorder.PointerPressed += OnGridCellPointerPressed;
+            cellBorder.PointerReleased += OnGridCellPointerReleased;
+
+            Grid.SetColumn(cellBorder, col);
+            Grid.SetRow(cellBorder, row);
+            ActivityGridCanvas.Children.Add(cellBorder);
+            _gridCellBorders[idx] = cellBorder;
+        }
+    }
+
+    private void SyncActivityGridVisuals()
+    {
+        for (int idx = 0; idx < _gridCellBorders.Length; idx++)
+        {
+            GridCellViewModel vm = ViewModel.GridCells[idx];
+            Border border = _gridCellBorders[idx];
+
+            border.Background = vm.CellFillBrush;
+            border.BorderBrush = vm.CellBorderBrush;
+            border.Opacity = vm.CellOpacity;
+
+            TextBlock? letterTb = _gridCellLetters[idx];
+            if (letterTb is not null)
+            {
+                letterTb.Text = vm.DayLetter;
+                letterTb.Foreground = vm.DayLetterForeground;
+            }
+        }
+    }
+
+    private void OnActivityGridHostSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        double avail = e.NewSize.Width;
+        if (avail <= 0) return;
+
+        double scale = avail / 1036.0;
+        ActivityGridScale.ScaleX = scale;
+        ActivityGridScale.ScaleY = scale;
+
+        double targetHeight = Math.Round(178.0 * scale);
+        if (Math.Abs(ActivityGridHost.Height - targetHeight) > 0.5)
+        {
+            ActivityGridHost.Height = targetHeight;
+        }
+    }
+
+    private void OnGridCellPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not Border { Tag: int idx } border) return;
+        GridCellViewModel cell = ViewModel.GridCells[idx];
+        ToolTipService.SetToolTip(border, cell.DateFormatted);
+        if (!cell.IsFuture)
+        {
+            border.BorderBrush = HoverBorderBrush;
+            border.Opacity = Math.Min(1.0, cell.CellOpacity + 0.16);
+        }
+    }
+
+    private void OnGridCellPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not Border { Tag: int idx } border) return;
+        GridCellViewModel cell = ViewModel.GridCells[idx];
+        border.BorderBrush = cell.CellBorderBrush;
+        border.Opacity = cell.CellOpacity;
+        if (_pressedCellBorder == border)
+        {
+            _pressedCellBorder = null;
+        }
+    }
+
+    private void OnGridCellPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is Border { Tag: int idx } border && !ViewModel.GridCells[idx].IsFuture)
+        {
+            _pressedCellBorder = border;
+        }
+    }
+
+    private async void OnGridCellPointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is not Border { Tag: int idx } border || _pressedCellBorder != border)
+        {
+            _pressedCellBorder = null;
+            return;
+        }
+        _pressedCellBorder = null;
+
+        GridCellViewModel cell = ViewModel.GridCells[idx];
+        if (cell.IsFuture) return;
+
+        ViewModel.SelectGridDate(cell.Date);
+
+        if (!cell.IsEditable)
+        {
+            string summary = ViewModel.SelectedDayReadOnlySummary.Count == 0
+                ? "—"
+                : "• " + string.Join("\n• ", ViewModel.SelectedDayReadOnlySummary);
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                Title = cell.Date.ToString("dd MMM yyyy"),
+                Content = new TextBlock
+                {
+                    Text = summary,
+                    TextWrapping = TextWrapping.Wrap,
+                    FontSize = 14
+                },
+                CloseButtonText = "Cerrar",
+                RequestedTheme = ElementTheme.Dark
+            };
+            await dialog.ShowAsync();
+        }
+    }
+
+    private void OnGridCellsUpdated() => SyncActivityGridVisuals();
+
+    private void OnCategoryPanelsUpdated() => SyncCategoryCards();
+
+    private void OnCategoryFilterChanged() => RelayoutCategoryCards(animateFilterTransition: true);
+
+    private void SyncCategoryCards()
+    {
+        var template = (DataTemplate)RootGrid.Resources["CategoryCardTemplate"];
+        var activeIds = ViewModel.AllActiveCategoryGroups.Select(g => g.Id).ToHashSet();
+
+        foreach (string staleId in _categoryCardPool.Keys.Where(id => !activeIds.Contains(id)).ToList())
+        {
+            if (_categoryCardPool.Remove(staleId, out FrameworkElement? staleCard))
+            {
+                CategoriesHostGrid.Children.Remove(staleCard);
+            }
+        }
+
+        foreach (CategoryGroupViewModel groupVm in ViewModel.AllActiveCategoryGroups)
+        {
+            if (!_categoryCardPool.TryGetValue(groupVm.Id, out FrameworkElement? card))
+            {
+                card = (FrameworkElement)template.LoadContent();
+                ElementCompositionPreview.SetIsTranslationEnabled(card, true);
+                _categoryCardPool[groupVm.Id] = card;
+                CategoriesHostGrid.Children.Add(card);
+            }
+            card.DataContext = groupVm;
+        }
+
+        RelayoutCategoryCards(animateFilterTransition: false);
+    }
+
+    private void OnCategoriesHostSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool single = ViewModel.AllActiveCategoryGroups.Count <= 1 || !string.IsNullOrEmpty(ViewModel.ActiveCategoryFilterId);
+        int desiredCols = single ? 1 : (e.NewSize.Width >= 840.0 ? 3 : 2);
+        if (desiredCols != _currentCategoryColumns)
+        {
+            RelayoutCategoryCards(animateFilterTransition: false);
+        }
+    }
+
+    private void RelayoutCategoryCards(bool animateFilterTransition)
+    {
+        string? filterId = ViewModel.ActiveCategoryFilterId;
+        var visibleList = new List<(CategoryGroupViewModel Vm, FrameworkElement Card)>();
+
+        foreach (CategoryGroupViewModel groupVm in ViewModel.AllActiveCategoryGroups)
+        {
+            if (!_categoryCardPool.TryGetValue(groupVm.Id, out FrameworkElement? card))
+                continue;
+
+            bool isVisible = string.IsNullOrEmpty(filterId) || groupVm.Id == filterId;
+            if (isVisible)
+            {
+                card.Visibility = Visibility.Visible;
+                visibleList.Add((groupVm, card));
+            }
+            else
+            {
+                card.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        bool isSingleFocus = visibleList.Count <= 1;
+        double avail = CategoriesHostGrid.ActualWidth > 0 ? CategoriesHostGrid.ActualWidth : 950.0;
+        int cols = isSingleFocus ? 1 : (avail >= 840.0 ? 3 : 2);
+
+        if (isSingleFocus)
+        {
+            CategoriesHostGrid.MaxWidth = 460;
+            CategoriesHostGrid.HorizontalAlignment = HorizontalAlignment.Left;
+        }
+        else
+        {
+            CategoriesHostGrid.MaxWidth = double.PositiveInfinity;
+            CategoriesHostGrid.HorizontalAlignment = HorizontalAlignment.Stretch;
+        }
+
+        if (_currentCategoryColumns != cols)
+        {
+            _currentCategoryColumns = cols;
+            CategoriesHostGrid.ColumnDefinitions.Clear();
+            for (int c = 0; c < cols; c++)
+            {
+                CategoriesHostGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+        }
+
+        int neededRows = Math.Max(1, (int)Math.Ceiling(visibleList.Count / (double)cols));
+        while (CategoriesHostGrid.RowDefinitions.Count < neededRows)
+        {
+            CategoriesHostGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+        while (CategoriesHostGrid.RowDefinitions.Count > neededRows)
+        {
+            CategoriesHostGrid.RowDefinitions.RemoveAt(CategoriesHostGrid.RowDefinitions.Count - 1);
+        }
+
+        for (int i = 0; i < visibleList.Count; i++)
+        {
+            FrameworkElement card = visibleList[i].Card;
+            Grid.SetRow(card, i / cols);
+            Grid.SetColumn(card, i % cols);
+
+            if (animateFilterTransition)
+            {
+                AnimateCardEntrance(card);
+            }
+        }
+    }
+
+    private static void AnimateCardEntrance(FrameworkElement card)
+    {
+        try
+        {
+            Visual visual = ElementCompositionPreview.GetElementVisual(card);
+            Compositor compositor = visual.Compositor;
+
+            var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1.0f), new Vector2(0.30f, 1.0f));
+
+            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(160);
+            opacityAnim.InsertKeyFrame(0f, 0.35f);
+            opacityAnim.InsertKeyFrame(1f, 1f, easing);
+
+            var offsetAnim = compositor.CreateVector3KeyFrameAnimation();
+            offsetAnim.Duration = TimeSpan.FromMilliseconds(160);
+            offsetAnim.InsertKeyFrame(0f, new Vector3(0f, 8f, 0f));
+            offsetAnim.InsertKeyFrame(1f, Vector3.Zero, easing);
+
+            visual.StartAnimation("Opacity", opacityAnim);
+            visual.StartAnimation("Translation", offsetAnim);
+        }
+        catch
+        {
+        }
     }
 
     private void InstallMinMaxWindowSubclass(IntPtr hWnd)
@@ -125,7 +442,6 @@ public sealed partial class MainWindow : Window
     {
         await ViewModel.InitializeAsync();
         ApplyLocalWallpaper();
-        ApplyCategoriesContainerLayout();
     }
 
     private void ApplyLocalWallpaper()
@@ -143,25 +459,6 @@ public sealed partial class MainWindow : Window
         if (File.Exists(defaultPath))
         {
             WallpaperImage.Source = new BitmapImage(new Uri(defaultPath));
-        }
-    }
-
-    private void OnBentoLayoutInvalidated()
-    {
-        ApplyCategoriesContainerLayout();
-    }
-
-    private void ApplyCategoriesContainerLayout()
-    {
-        if (ViewModel.ActiveCategoryGroups.Count == 1)
-        {
-            CategoriesRepeater.MaxWidth = 460;
-            CategoriesRepeater.HorizontalAlignment = HorizontalAlignment.Left;
-        }
-        else
-        {
-            CategoriesRepeater.MaxWidth = double.PositiveInfinity;
-            CategoriesRepeater.HorizontalAlignment = HorizontalAlignment.Stretch;
         }
     }
 
@@ -206,38 +503,6 @@ public sealed partial class MainWindow : Window
 
     private void OnCloseInspectorClick(object sender, RoutedEventArgs e)
         => ViewModel.CloseReadOnlyInspector();
-
-    private async void OnGridCellClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: GridCellViewModel cell } || cell.IsFuture)
-        {
-            return;
-        }
-
-        ViewModel.SelectGridDate(cell.Date);
-
-        if (!cell.IsEditable)
-        {
-            string summary = ViewModel.SelectedDayReadOnlySummary.Count == 0
-                ? "—"
-                : "• " + string.Join("\n• ", ViewModel.SelectedDayReadOnlySummary);
-
-            var dialog = new ContentDialog
-            {
-                XamlRoot = RootGrid.XamlRoot,
-                Title = cell.Date.ToString("dd MMM yyyy"),
-                Content = new TextBlock
-                {
-                    Text = summary,
-                    TextWrapping = TextWrapping.Wrap,
-                    FontSize = 14
-                },
-                CloseButtonText = "Cerrar",
-                RequestedTheme = ElementTheme.Dark
-            };
-            await dialog.ShowAsync();
-        }
-    }
 
     private async void OnActivityToggleClick(object sender, RoutedEventArgs e)
     {
@@ -319,7 +584,7 @@ public sealed partial class MainWindow : Window
             Text = existing?.Name ?? string.Empty
         };
 
-        var activeCategories = ViewModel.AllCategories.Where(c => !c.IsArchived).ToList();
+        var activeCategories = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
         string initialCatId = existing?.CategoryId ?? preselectedCategoryId ?? activeCategories.FirstOrDefault()?.Id ?? "cat_fisica";
 
         var categoryCombo = new ComboBox
@@ -356,7 +621,6 @@ public sealed partial class MainWindow : Window
         newCatPanel.Children.Add(newCatBox);
         newCatPanel.Children.Add(newCatBtn);
 
-        // Selector de íconos Solar (aplica al cambiar ícono de la categoría seleccionada o al crear una nueva)
         CategoryItem? currentCatObj = activeCategories.FirstOrDefault(c => c.Id == initialCatId);
         string selectedIconKey = currentCatObj is not null ? SolarCategoryIcons.ResolveIconKey(currentCatObj) : "widget";
         var iconPickerGrid = new Grid { RowSpacing = 8, ColumnSpacing = 8 };
@@ -381,7 +645,7 @@ public sealed partial class MainWindow : Window
                 var strokeColor = active
                     ? ColorHelper.FromArgb(255, 13, 14, 18)
                     : ColorHelper.FromArgb(255, 148, 153, 166);
-                btn.Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(key), strokeColor, 16, 1.85);
+                btn.Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(key), strokeColor, 16, 1.6);
             }
         }
 
@@ -435,7 +699,7 @@ public sealed partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(newCatBox.Text))
             {
                 await ViewModel.CreateCategoryAsync(newCatBox.Text, selectedIconKey);
-                var updatedCats = ViewModel.AllCategories.Where(c => !c.IsArchived).ToList();
+                var updatedCats = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
                 categoryCombo.ItemsSource = updatedCats;
                 categoryCombo.SelectedItem = updatedCats.LastOrDefault();
                 newCatBox.Text = string.Empty;
@@ -590,10 +854,9 @@ public sealed partial class MainWindow : Window
             DimmingOverlay.Opacity = Math.Clamp(args.NewValue / 100.0, 0.45, 0.95);
         };
 
-        // Configuración de categorías visibles en el menú lateral
         var sidebarSectionTitle = new TextBlock
         {
-            Text = "MENÚ LATERAL",
+            Text = "CATEGORÍAS, ÍCONOS Y MENÚ LATERAL",
             FontSize = 11,
             FontWeight = Microsoft.UI.Text.FontWeights.Bold,
             CharacterSpacing = 80,
@@ -601,52 +864,116 @@ public sealed partial class MainWindow : Window
         };
 
         var sidebarCheckBoxes = new List<(string CatId, CheckBox Box)>();
-        var sidebarListPanel = new StackPanel { Spacing = 4 };
+        var sidebarListPanel = new StackPanel { Spacing = 6 };
 
-        foreach (CategoryItem cat in ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order))
+        void RebuildCategoryConfigRows()
         {
-            string iconPath = SolarCategoryIcons.GetPath(SolarCategoryIcons.ResolveIconKey(cat));
-            var contentRow = new StackPanel
+            sidebarCheckBoxes.Clear();
+            sidebarListPanel.Children.Clear();
+
+            var orderedCats = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
+            for (int i = 0; i < orderedCats.Count; i++)
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
-                Children =
+                CategoryItem cat = orderedCats[i];
+                string currentKey = SolarCategoryIcons.ResolveIconKey(cat);
+
+                var rowGrid = new Grid { ColumnSpacing = 6 };
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var iconCycleBtn = new Button
                 {
-                    CreateSolarIconElement(iconPath, ColorHelper.FromArgb(255, 184, 245, 0), 15, 1.75),
-                    new TextBlock
+                    Width = 32,
+                    Height = 32,
+                    Padding = new Thickness(0),
+                    Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(255, 30, 33, 41)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(70, 255, 255, 255)),
+                    Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(currentKey), ColorHelper.FromArgb(255, 184, 245, 0), 15, 1.6)
+                };
+                ToolTipService.SetToolTip(iconCycleBtn, "Cambiar ícono");
+
+                iconCycleBtn.Click += async (_, _) =>
+                {
+                    int curIdx = -1;
+                    for (int k = 0; k < SolarCategoryIcons.Options.Count; k++)
+                    {
+                        if (SolarCategoryIcons.Options[k].Key == currentKey) { curIdx = k; break; }
+                    }
+                    SolarIconOption nextOpt = SolarCategoryIcons.Options[(curIdx + 1) % SolarCategoryIcons.Options.Count];
+                    currentKey = nextOpt.Key;
+                    iconCycleBtn.Content = CreateSolarIconElement(nextOpt.PathData, ColorHelper.FromArgb(255, 184, 245, 0), 15, 1.6);
+                    await ViewModel.UpdateCategoryIconAsync(cat.Id, nextOpt.Key);
+                };
+
+                var cb = new CheckBox
+                {
+                    Content = new TextBlock
                     {
                         Text = cat.Name,
                         FontSize = 13,
                         VerticalAlignment = VerticalAlignment.Center
-                    }
-                }
-            };
+                    },
+                    IsChecked = ViewModel.IsCategoryInSidebar(cat.Id),
+                    MinWidth = 0,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                sidebarCheckBoxes.Add((cat.Id, cb));
 
-            var cb = new CheckBox
-            {
-                Content = contentRow,
-                IsChecked = ViewModel.IsCategoryInSidebar(cat.Id),
-                MinWidth = 0
-            };
+                cb.Checked += async (_, _) =>
+                {
+                    var enabled = sidebarCheckBoxes.Where(x => x.Box.IsChecked == true).Select(x => x.CatId).ToList();
+                    await ViewModel.UpdateSidebarCategoryIdsAsync(enabled);
+                };
+                cb.Unchecked += async (_, _) =>
+                {
+                    var enabled = sidebarCheckBoxes.Where(x => x.Box.IsChecked == true).Select(x => x.CatId).ToList();
+                    await ViewModel.UpdateSidebarCategoryIdsAsync(enabled);
+                };
 
-            sidebarCheckBoxes.Add((cat.Id, cb));
-            sidebarListPanel.Children.Add(cb);
+                var upBtn = new Button
+                {
+                    Content = "↑",
+                    Width = 28,
+                    Height = 28,
+                    Padding = new Thickness(0),
+                    IsEnabled = i > 0
+                };
+                upBtn.Click += async (_, _) =>
+                {
+                    await ViewModel.MoveCategoryOrderAsync(cat.Id, -1);
+                    RebuildCategoryConfigRows();
+                };
+
+                var downBtn = new Button
+                {
+                    Content = "↓",
+                    Width = 28,
+                    Height = 28,
+                    Padding = new Thickness(0),
+                    IsEnabled = i < orderedCats.Count - 1
+                };
+                downBtn.Click += async (_, _) =>
+                {
+                    await ViewModel.MoveCategoryOrderAsync(cat.Id, 1);
+                    RebuildCategoryConfigRows();
+                };
+
+                Grid.SetColumn(iconCycleBtn, 0);
+                Grid.SetColumn(cb, 1);
+                Grid.SetColumn(upBtn, 2);
+                Grid.SetColumn(downBtn, 3);
+                rowGrid.Children.Add(iconCycleBtn);
+                rowGrid.Children.Add(cb);
+                rowGrid.Children.Add(upBtn);
+                rowGrid.Children.Add(downBtn);
+                sidebarListPanel.Children.Add(rowGrid);
+            }
         }
 
-        async Task PersistSidebarSelectionAsync()
-        {
-            List<string> enabled = sidebarCheckBoxes
-                .Where(x => x.Box.IsChecked == true)
-                .Select(x => x.CatId)
-                .ToList();
-            await ViewModel.UpdateSidebarCategoryIdsAsync(enabled);
-        }
-
-        foreach (var (_, cb) in sidebarCheckBoxes)
-        {
-            cb.Checked += async (_, _) => await PersistSidebarSelectionAsync();
-            cb.Unchecked += async (_, _) => await PersistSidebarSelectionAsync();
-        }
+        RebuildCategoryConfigRows();
 
         var syncNowBtn = new Button
         {
@@ -661,7 +988,7 @@ public sealed partial class MainWindow : Window
 
         var accountText = new TextBlock
         {
-            Text = $"{ViewModel.CurrentUserEmailDisplay} · {(ViewModel.IsCloudOnline ? "Online" : "Offline")}",
+            Text = $"{ViewModel.CurrentUserEmailDisplay} · {(ViewModel.IsCloudOnline ? ViewModel.SyncStatusText : "Offline")}",
             FontSize = 12,
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
         };
@@ -673,7 +1000,7 @@ public sealed partial class MainWindow : Window
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 239, 68, 68))
         };
 
-        var panel = new StackPanel { Spacing = 14, MinWidth = 360 };
+        var panel = new StackPanel { Spacing = 14, MinWidth = 380 };
         panel.Children.Add(pickWallpaperBtn);
         panel.Children.Add(dimmingSlider);
         panel.Children.Add(new Border
@@ -742,20 +1069,20 @@ public sealed partial class MainWindow : Window
         string pathData,
         global::Windows.UI.Color strokeColor,
         double boxSize = 16,
-        double strokeThickness = 1.75)
+        double strokeThickness = 1.6)
     {
+        string scaledData = SolarCategoryIcons.ScalePathData(pathData, boxSize);
         string hex = $"#{strokeColor.A:X2}{strokeColor.R:X2}{strokeColor.G:X2}{strokeColor.B:X2}";
         string widthStr = boxSize.ToString(CultureInfo.InvariantCulture);
         string thickStr = strokeThickness.ToString(CultureInfo.InvariantCulture);
-        string escapedData = System.Security.SecurityElement.Escape(pathData) ?? pathData;
+        string escapedData = System.Security.SecurityElement.Escape(scaledData) ?? scaledData;
 
         string xaml =
-            "<Viewbox xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
-            $"Width='{widthStr}' Height='{widthStr}' UseLayoutRounding='False'>" +
-            "<Canvas Width='24' Height='24' UseLayoutRounding='False'>" +
-            $"<Path Data='{escapedData}' Stroke='{hex}' StrokeThickness='{thickStr}' " +
-            "StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' />" +
-            "</Canvas></Viewbox>";
+            "<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+            $"Width='{widthStr}' Height='{widthStr}' Data='{escapedData}' " +
+            $"Stroke='{hex}' StrokeThickness='{thickStr}' " +
+            "StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' " +
+            "UseLayoutRounding='True' />";
 
         return (FrameworkElement)XamlReader.Load(xaml);
     }

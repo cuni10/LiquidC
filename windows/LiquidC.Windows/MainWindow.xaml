@@ -7,7 +7,187 @@
     xmlns:models="using:LiquidC.Windows.Core.Models"
     Title="LiquidC">
 
-    <Grid x:Name="RootGrid" Background="{x:Null}" UseLayoutRounding="False">
+    <Grid x:Name="RootGrid" Background="{x:Null}" UseLayoutRounding="True">
+        <Grid.Resources>
+            <!-- Plantilla de tarjeta de categoría (height automático por contenido; cero clipping inferior) -->
+            <DataTemplate x:Key="CategoryCardTemplate" x:DataType="vm:CategoryGroupViewModel">
+                <Grid VerticalAlignment="Top">
+                    <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
+                    <Border BorderBrush="{StaticResource OutlineVariantBrush}"
+                            BorderThickness="1"
+                            CornerRadius="24"
+                            Background="Transparent"
+                            IsHitTestVisible="False" />
+                    <StackPanel Margin="18" Spacing="14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button Grid.Column="0"
+                                    Style="{StaticResource TransparentFlatButtonStyle}"
+                                    HorizontalAlignment="Left"
+                                    Tag="{x:Bind Id}"
+                                    Click="OnCategoryHeaderFilterClick">
+                                <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                    <Path Width="16"
+                                          Height="16"
+                                          Data="{x:Bind SolarIconPath16, Mode=OneWay}"
+                                          Stroke="{x:Bind HeaderForeground, Mode=OneWay}"
+                                          StrokeThickness="1.6"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          UseLayoutRounding="True" />
+                                    <TextBlock Text="{x:Bind UpperName, Mode=OneWay}"
+                                               FontSize="12"
+                                               FontWeight="Bold"
+                                               CharacterSpacing="80"
+                                               Foreground="{x:Bind HeaderForeground, Mode=OneWay}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Grid.Column="1"
+                                    Width="28"
+                                    Height="28"
+                                    Style="{StaticResource LiquidCircleButtonStyle}"
+                                    Background="{StaticResource LiquidGlassButtonBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
+                                    Tag="{x:Bind Id}"
+                                    Click="OnAddActivityInCategoryClick">
+                                <Path Width="14"
+                                      Height="14"
+                                      Data="{x:Bind vm:SolarSystemIcons.Plus14}"
+                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      UseLayoutRounding="True" />
+                            </Button>
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{x:Bind Activities}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="8" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ActivityRowViewModel">
+                                    <Grid>
+                                        <Border Background="{StaticResource SurfaceContainerHighBrush}" CornerRadius="14" />
+                                        <Border BorderBrush="#9923262F"
+                                                BorderThickness="1"
+                                                CornerRadius="14"
+                                                Background="Transparent"
+                                                IsHitTestVisible="False" />
+                                        <Grid Margin="12,11" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Button Grid.Column="0"
+                                                    Style="{StaticResource TransparentFlatButtonStyle}"
+                                                    HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    IsEnabled="{x:Bind CanToggle, Mode=OneWay}"
+                                                    Tag="{x:Bind}"
+                                                    Click="OnActivityToggleClick">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid Grid.Column="0"
+                                                          Width="26"
+                                                          Height="26"
+                                                          VerticalAlignment="Center">
+                                                        <Rectangle RadiusX="8"
+                                                                   RadiusY="8"
+                                                                   Fill="{x:Bind CheckIndicatorFill, Mode=OneWay}" />
+                                                        <Rectangle RadiusX="8"
+                                                                   RadiusY="8"
+                                                                   Stroke="{x:Bind CheckIndicatorBorder, Mode=OneWay}"
+                                                                   StrokeThickness="1.25"
+                                                                   Margin="0.5"
+                                                                   Fill="Transparent"
+                                                                   IsHitTestVisible="False" />
+                                                        <Path Width="14"
+                                                              Height="14"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center"
+                                                              Data="{x:Bind vm:SolarSystemIcons.Check14}"
+                                                              Stroke="#FF0D0E12"
+                                                              StrokeThickness="2.0"
+                                                              StrokeStartLineCap="Round"
+                                                              StrokeEndLineCap="Round"
+                                                              StrokeLineJoin="Round"
+                                                              UseLayoutRounding="True"
+                                                              Visibility="{x:Bind CheckMarkVisibility, Mode=OneWay}" />
+                                                    </Grid>
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="{x:Bind Name}"
+                                                               FontSize="14"
+                                                               FontWeight="Medium"
+                                                               TextWrapping="Wrap"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{x:Bind TitleForeground, Mode=OneWay}" />
+                                                </Grid>
+                                            </Button>
+
+                                            <Button Grid.Column="1"
+                                                    Width="32"
+                                                    Height="32"
+                                                    Style="{StaticResource LiquidCircleButtonStyle}"
+                                                    Visibility="{x:Bind DetailButtonVisibility}"
+                                                    Background="{StaticResource LiquidGlassButtonBrush}"
+                                                    BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
+                                                    Tag="{x:Bind Model}"
+                                                    Click="OnOpenReadOnlyMarkdownClick"
+                                                    VerticalAlignment="Center">
+                                                <Path Width="15"
+                                                      Height="15"
+                                                      Data="{x:Bind vm:SolarSystemIcons.Doc15}"
+                                                      Stroke="{StaticResource NeonLimeBrush}"
+                                                      StrokeThickness="1.55"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"
+                                                      UseLayoutRounding="True" />
+                                            </Button>
+
+                                            <Button Grid.Column="2"
+                                                    Width="32"
+                                                    Height="32"
+                                                    Style="{StaticResource LiquidCircleButtonStyle}"
+                                                    Background="{StaticResource LiquidGlassButtonBrush}"
+                                                    BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
+                                                    Tag="{x:Bind Model}"
+                                                    Click="OnEditActivityClick"
+                                                    VerticalAlignment="Center">
+                                                <Path Width="14"
+                                                      Height="14"
+                                                      Data="{x:Bind vm:SolarSystemIcons.Pen14}"
+                                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                                      StrokeThickness="1.55"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"
+                                                      UseLayoutRounding="True" />
+                                            </Button>
+                                        </Grid>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
+        </Grid.Resources>
 
         <!-- CAPA 0 GLOBAL: Surface #0D0E12 + Wallpaper Local + Dimming -->
         <Grid IsHitTestVisible="False">
@@ -59,8 +239,7 @@
                     <!-- Center: Píldora Vertical Liquid Glass configurable desde Ajustes -->
                     <Grid Grid.Row="1"
                           VerticalAlignment="Center"
-                          HorizontalAlignment="Center"
-                          UseLayoutRounding="False">
+                          HorizontalAlignment="Center">
                         <Border CornerRadius="26" Background="{StaticResource LiquidGlassHeaderAcrylicBrush}" />
                         <Border CornerRadius="26"
                                 BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
@@ -76,16 +255,15 @@
                                     BorderBrush="Transparent"
                                     Click="OnClearCategoryFilterClick"
                                     ToolTipService.ToolTip="Todas">
-                                <Viewbox Width="18" Height="18" UseLayoutRounding="False">
-                                    <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                        <Path Data="M6.5 10.5C4.2909 10.5 2.5 8.7091 2.5 6.5C2.5 4.2909 4.2909 2.5 6.5 2.5C8.7091 2.5 10.5 4.2909 10.5 6.5C10.5 8.7091 8.7091 10.5 6.5 10.5Z M17.5 21.5C15.2909 21.5 13.5 19.7091 13.5 17.5C13.5 15.2909 15.2909 13.5 17.5 13.5C19.7091 13.5 21.5 15.2909 21.5 17.5C21.5 19.7091 19.7091 21.5 17.5 21.5Z M6.5 21.5C8.3856 21.5 9.3284 21.5 9.9142 20.9142C10.5 20.3284 10.5 19.3856 10.5 17.5C10.5 15.6144 10.5 14.6716 9.9142 14.0858C9.3284 13.5 8.3856 13.5 6.5 13.5C4.6144 13.5 3.6716 13.5 3.0858 14.0858C2.5 14.6716 2.5 15.6144 2.5 17.5C2.5 19.3856 2.5 20.3284 3.0858 20.9142C3.6716 21.5 4.6144 21.5 6.5 21.5Z M17.5 10.5C19.3856 10.5 20.3284 10.5 20.9142 9.9142C21.5 9.3284 21.5 8.3856 21.5 6.5C21.5 4.6144 21.5 3.6716 20.9142 3.0858C20.3284 2.5 19.3856 2.5 17.5 2.5C15.6144 2.5 14.6716 2.5 14.0858 3.0858C13.5 3.6716 13.5 4.6144 13.5 6.5C13.5 8.3856 13.5 9.3284 14.0858 9.9142C14.6716 10.5 15.6144 10.5 17.5 10.5Z"
-                                              Stroke="{x:Bind ViewModel.RailAllForeground, Mode=OneWay}"
-                                              StrokeThickness="1.75"
-                                              StrokeStartLineCap="Round"
-                                              StrokeEndLineCap="Round"
-                                              StrokeLineJoin="Round" />
-                                    </Canvas>
-                                </Viewbox>
+                                <Path Width="18"
+                                      Height="18"
+                                      Data="{x:Bind vm:SolarSystemIcons.Widget18}"
+                                      Stroke="{x:Bind ViewModel.RailAllForeground, Mode=OneWay}"
+                                      StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      UseLayoutRounding="True" />
                             </Button>
 
                             <!-- Categorías Dinámicas habilitadas en Ajustes -->
@@ -105,16 +283,15 @@
                                                 Tag="{x:Bind Id}"
                                                 Click="OnCategoryHeaderFilterClick"
                                                 ToolTipService.ToolTip="{x:Bind Name}">
-                                            <Viewbox Width="18" Height="18" UseLayoutRounding="False">
-                                                <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                                    <Path Data="{x:Bind SolarIconPath}"
-                                                          Stroke="{x:Bind ForegroundBrush, Mode=OneWay}"
-                                                          StrokeThickness="1.75"
-                                                          StrokeStartLineCap="Round"
-                                                          StrokeEndLineCap="Round"
-                                                          StrokeLineJoin="Round" />
-                                                </Canvas>
-                                            </Viewbox>
+                                            <Path Width="18"
+                                                  Height="18"
+                                                  Data="{x:Bind SolarIconPath18, Mode=OneWay}"
+                                                  Stroke="{x:Bind ForegroundBrush, Mode=OneWay}"
+                                                  StrokeThickness="1.6"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round"
+                                                  UseLayoutRounding="True" />
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -128,16 +305,15 @@
                                     BorderBrush="Transparent"
                                     Click="OnShowArchivedDialogClick"
                                     ToolTipService.ToolTip="Archivadas">
-                                <Viewbox Width="18" Height="18" UseLayoutRounding="False">
-                                    <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                        <Path Data="M10 22H14C16.8003 22 18.2004 22 19.27 21.455C20.2108 20.9757 20.9757 20.2108 21.455 19.27C22 18.2004 22 16.8003 22 14C22 11.1997 22 9.7996 21.455 8.73C20.9757 7.7892 20.2108 7.0243 19.27 6.545C18.2004 6 16.8003 6 14 6H10C7.1997 6 5.7996 6 4.73 6.545C3.7892 7.0243 3.0243 7.7892 2.545 8.73C2 9.7996 2 11.1997 2 14C2 16.8003 2 18.2004 2.545 19.27C3.0243 20.2108 3.7892 20.9757 4.73 21.455C5.7996 22 7.1997 22 10 22Z M9.5 14.4L10.9286 16L14.5 12 M21.9993 12C21.9993 7.286 21.9993 4.9289 20.5348 3.4645C19.0704 2 16.7133 2 11.9993 2C7.2853 2 4.9282 2 3.4638 3.4645C1.9993 4.9289 1.9993 7.286 1.9993 12"
-                                              Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                              StrokeThickness="1.75"
-                                              StrokeStartLineCap="Round"
-                                              StrokeEndLineCap="Round"
-                                              StrokeLineJoin="Round" />
-                                    </Canvas>
-                                </Viewbox>
+                                <Path Width="18"
+                                      Height="18"
+                                      Data="{x:Bind vm:SolarSystemIcons.Archive18}"
+                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                      StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      UseLayoutRounding="True" />
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -151,22 +327,15 @@
                                 BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
                                 Click="OnOpenSettingsDialogClick"
                                 ToolTipService.ToolTip="Ajustes">
-                            <Viewbox Width="18" Height="18" UseLayoutRounding="False">
-                                <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                    <Ellipse Canvas.Left="9"
-                                             Canvas.Top="9"
-                                             Width="6"
-                                             Height="6"
-                                             Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                             StrokeThickness="1.75" />
-                                    <Path Data="M12.0005 2C12.9324 2 13.3983 2 13.7658 2.15224C14.2559 2.35523 14.6452 2.74458 14.8482 3.23463C14.9409 3.45833 14.9772 3.71848 14.9914 4.09794C15.0122 4.65566 15.2982 5.17191 15.7816 5.45096C16.2649 5.73002 16.855 5.71959 17.3484 5.4588C17.6841 5.28136 17.9276 5.18269 18.1676 5.15109C18.6935 5.08185 19.2254 5.22436 19.6462 5.54727C19.9618 5.78945 20.1948 6.19297 20.6607 7C21.1267 7.80703 21.3596 8.21055 21.4116 8.60497C21.4808 9.13087 21.3383 9.66273 21.0154 10.0835C20.868 10.2757 20.6608 10.4371 20.3392 10.6392C19.8667 10.9361 19.5626 11.4418 19.5626 11.9999C19.5626 12.558 19.8666 13.0639 20.3392 13.3608C20.6607 13.5628 20.8679 13.7243 21.0153 13.9164C21.3382 14.3372 21.4807 14.8691 21.4115 15.395C21.3595 15.7894 21.1266 16.1929 20.6606 16.9999C20.1947 17.807 19.9617 18.2105 19.6461 18.4527C19.2253 18.7756 18.6934 18.9181 18.1675 18.8488C17.9275 18.8172 17.6841 18.7186 17.3484 18.5412C16.8549 18.2804 16.2648 18.2699 15.7815 18.549C15.2982 18.8281 15.0122 19.3443 14.9914 19.902C14.9772 20.2815 14.9409 20.5417 14.8482 20.7654C14.6452 21.2554 14.2559 21.6448 13.7658 21.8478C13.3983 22 12.9324 22 12.0005 22C11.0686 22 10.6027 22 10.2351 21.8478C9.74505 21.6448 9.35571 21.2554 9.15272 20.7654C9.06006 20.5417 9.0238 20.2815 9.0096 19.9021C8.98874 19.3443 8.70273 18.8281 8.21939 18.549C7.73605 18.27 7.14596 18.2804 6.65253 18.5412C6.31681 18.7186 6.07338 18.8173 5.83333 18.8489C5.30743 18.9181 4.77557 18.7756 4.35475 18.4527C4.03913 18.2106 3.80616 17.807 3.34022 17C2.87428 16.193 2.64131 15.7894 2.58938 15.395C2.52015 14.8691 2.66266 14.3373 2.98557 13.9165C3.13297 13.7244 3.34013 13.5629 3.66167 13.3608C4.13424 13.0639 4.43832 12.5581 4.43835 12C4.43838 11.4419 4.13429 10.936 3.66167 10.639C3.34019 10.437 3.13305 10.2756 2.98566 10.0835C2.66276 9.66266 2.52025 9.1308 2.58948 8.60491C2.64141 8.21048 2.87438 7.80697 3.34032 6.99993C3.80626 6.1929 4.03923 5.78938 4.35485 5.5472C4.77567 5.22429 5.30753 5.08178 5.83342 5.15102C6.07349 5.18262 6.31693 5.2813 6.65268 5.45876C7.14608 5.71954 7.73612 5.72996 8.21943 5.45093C8.70274 5.17189 8.98875 4.65568 9.0096 4.09799C9.02379 3.7185 9.06005 3.45834 9.15272 3.23463C9.35571 2.74458 9.74505 2.35523 10.2351 2.15224C10.6027 2 11.0686 2 12.0005 2Z"
-                                          Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                          StrokeThickness="1.75"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round" />
-                                </Canvas>
-                            </Viewbox>
+                            <Path Width="18"
+                                  Height="18"
+                                  Data="{x:Bind vm:SolarSystemIcons.Settings18}"
+                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  UseLayoutRounding="True" />
                         </Button>
 
                         <Button Width="44"
@@ -176,16 +345,15 @@
                                 BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
                                 Click="OnLogoutClick"
                                 ToolTipService.ToolTip="Cerrar sesión">
-                            <Viewbox Width="18" Height="18" UseLayoutRounding="False">
-                                <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                    <Path Data="M9.002 7C9.0141 4.825 9.1105 3.6471 9.8789 2.8787C10.7576 2 12.1718 2 15.0002 2H16.0002C18.8286 2 20.2429 2 21.1215 2.8787C22.0002 3.7574 22.0002 5.1716 22.0002 8V16C22.0002 18.8284 22.0002 20.2426 21.1215 21.1213C20.2429 22 18.8286 22 16.0002 22H15.0002C12.1718 22 10.7576 22 9.8789 21.1213C9.1105 20.3529 9.0141 19.175 9.002 17 M15 12H2 M5.5 15L2 12L5.5 9"
-                                          Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                          StrokeThickness="1.75"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round" />
-                                </Canvas>
-                            </Viewbox>
+                            <Path Width="18"
+                                  Height="18"
+                                  Data="{x:Bind vm:SolarSystemIcons.Logout18}"
+                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  UseLayoutRounding="True" />
                         </Button>
                     </StackPanel>
                 </Grid>
@@ -201,8 +369,7 @@
                 <!-- Top Liquid Glass Header -->
                 <Grid Grid.Row="0">
                     <Grid HorizontalAlignment="Center"
-                          VerticalAlignment="Center"
-                          UseLayoutRounding="False">
+                          VerticalAlignment="Center">
                         <Border CornerRadius="22" Background="{StaticResource LiquidGlassHeaderAcrylicBrush}" />
                         <Border CornerRadius="22"
                                 BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
@@ -216,16 +383,15 @@
                                     Background="{x:Bind ViewModel.TodayPillBackground, Mode=OneWay}"
                                     Click="OnSelectTodayClick">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <Viewbox Width="14" Height="14" UseLayoutRounding="False">
-                                        <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                            <Path Data="M10 21.75H14C17.7712 21.75 19.6569 21.75 20.8284 20.5784C22 19.4069 22 17.5212 22 13.75V11.75C22 7.9788 22 6.0932 20.8284 4.9216C19.6569 3.75 17.7712 3.75 14 3.75H10C6.2288 3.75 4.3432 3.75 3.1716 4.9216C2 6.0932 2 7.9788 2 11.75V13.75C2 17.5212 2 19.4069 3.1716 20.5784C4.3432 21.75 6.2288 21.75 10 21.75Z M2.0352 8.75H21.965 M7 3.785V2.25 M17 3.785V2.25"
-                                                  Stroke="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}"
-                                                  StrokeThickness="1.8"
-                                                  StrokeStartLineCap="Round"
-                                                  StrokeEndLineCap="Round"
-                                                  StrokeLineJoin="Round" />
-                                        </Canvas>
-                                    </Viewbox>
+                                    <Path Width="14"
+                                          Height="14"
+                                          Data="{x:Bind vm:SolarSystemIcons.Calendar14}"
+                                          Stroke="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}"
+                                          StrokeThickness="1.6"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          UseLayoutRounding="True" />
                                     <TextBlock Text="Hoy"
                                                FontSize="13"
                                                FontWeight="SemiBold"
@@ -255,26 +421,25 @@
                             BorderBrush="{StaticResource LiquidGlassPrimaryBorderBrush}"
                             Click="OnNewActivityClick"
                             ToolTipService.ToolTip="Nueva actividad">
-                        <Viewbox Width="20" Height="20" UseLayoutRounding="False">
-                            <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                <Path Data="M12 6V18 M6 12H18"
-                                      Stroke="{StaticResource NeonLimeBrush}"
-                                      StrokeThickness="2.4"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round" />
-                            </Canvas>
-                        </Viewbox>
+                        <Path Width="18"
+                              Height="18"
+                              Data="{x:Bind vm:SolarSystemIcons.Plus18}"
+                              Stroke="{StaticResource NeonLimeBrush}"
+                              StrokeThickness="2.0"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              UseLayoutRounding="True" />
                     </Button>
                 </Grid>
 
-                <!-- Contenido Principal: Activity Grid Horizontal arriba + Todas las Categorías uniformes abajo -->
+                <!-- Contenido Principal: Activity Grid GPU-escalada + Categorías Auto-Height -->
                 <ScrollViewer Grid.Row="1"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Spacing="18" Padding="0,0,0,8">
+                    <StackPanel Spacing="18" Padding="0,0,0,12">
 
-                        <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR (Solo letras L-D en la semana actual) -->
-                        <Grid UseLayoutRounding="False">
+                        <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR -->
+                        <Grid>
                             <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
                             <Border BorderBrush="{StaticResource OutlineVariantBrush}"
                                     BorderThickness="1"
@@ -289,16 +454,15 @@
                                     </Grid.ColumnDefinitions>
 
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                                        <Viewbox Width="16" Height="16" UseLayoutRounding="False">
-                                            <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                                <Path Data="M12 22C7.286 22 4.9289 22 3.4645 20.5355C2 19.0711 2 16.714 2 12C2 7.286 2 4.9289 3.4645 3.4645C4.9289 2 7.286 2 12 2C16.714 2 19.0711 2 20.5355 3.4645C22 4.9289 22 7.286 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z M7 18V9 M12 18V6 M17 18V13"
-                                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                                      StrokeThickness="1.75"
-                                                      StrokeStartLineCap="Round"
-                                                      StrokeEndLineCap="Round"
-                                                      StrokeLineJoin="Round" />
-                                            </Canvas>
-                                        </Viewbox>
+                                        <Path Width="16"
+                                              Height="16"
+                                              Data="{x:Bind vm:SolarSystemIcons.Chart16}"
+                                              Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                              StrokeThickness="1.6"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              UseLayoutRounding="True" />
                                         <TextBlock Text="ACTIVIDAD"
                                                    FontSize="12"
                                                    FontWeight="Bold"
@@ -315,248 +479,31 @@
                                              UseLayoutRounding="False" />
                                 </Grid>
 
-                                <!-- Escalado GPU 100% fluido sin destruir celdas ni recalcular el árbol visual -->
-                                <Viewbox Stretch="Uniform" VerticalAlignment="Top" UseLayoutRounding="False">
-                                    <ItemsControl ItemsSource="{x:Bind ViewModel.GridColumns, Mode=OneWay}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal" Spacing="4" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:GridWeekColumnViewModel">
-                                                <ItemsControl ItemsSource="{x:Bind Days}">
-                                                    <ItemsControl.ItemsPanel>
-                                                        <ItemsPanelTemplate>
-                                                            <StackPanel Orientation="Vertical" Spacing="4" />
-                                                        </ItemsPanelTemplate>
-                                                    </ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate x:DataType="vm:GridCellViewModel">
-                                                            <Button Width="22"
-                                                                    Height="22"
-                                                                    Opacity="{x:Bind CellOpacity, Mode=OneWay}"
-                                                                    Style="{StaticResource GridCellButtonStyle}"
-                                                                    Background="{x:Bind CellFillBrush, Mode=OneWay}"
-                                                                    BorderBrush="{x:Bind CellBorderBrush, Mode=OneWay}"
-                                                                    Tag="{x:Bind}"
-                                                                    Click="OnGridCellClick"
-                                                                    ToolTipService.ToolTip="{x:Bind DateFormatted}">
-                                                                <TextBlock Text="{x:Bind DayLetter}"
-                                                                           FontSize="9"
-                                                                           FontWeight="Bold"
-                                                                           Foreground="{x:Bind DayLetterForeground, Mode=OneWay}"
-                                                                           HorizontalAlignment="Center"
-                                                                           VerticalAlignment="Center" />
-                                                            </Button>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </Viewbox>
+                                <!-- Grilla plana GPU (280 Border ligeros escalados vía ScaleTransform sin Viewbox/ItemsControl) -->
+                                <Grid x:Name="ActivityGridHost"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Top"
+                                      SizeChanged="OnActivityGridHostSizeChanged">
+                                    <Grid x:Name="ActivityGridCanvas"
+                                          Width="1036"
+                                          Height="178"
+                                          HorizontalAlignment="Left"
+                                          VerticalAlignment="Top"
+                                          RowSpacing="4"
+                                          ColumnSpacing="4">
+                                        <Grid.RenderTransform>
+                                            <ScaleTransform x:Name="ActivityGridScale" ScaleX="1" ScaleY="1" />
+                                        </Grid.RenderTransform>
+                                    </Grid>
+                                </Grid>
                             </StackPanel>
                         </Grid>
 
-                        <!-- REJILLA UNIFORME PARA TODAS LAS CATEGORÍAS (Estructura idéntica para Física, PC, Estudio y nuevas) -->
-                        <ItemsRepeater x:Name="CategoriesRepeater"
-                                       ItemsSource="{x:Bind ViewModel.ActiveCategoryGroups, Mode=OneWay}">
-                            <ItemsRepeater.Layout>
-                                <UniformGridLayout ItemsStretch="Fill"
-                                                   MinItemWidth="285"
-                                                   MinColumnSpacing="16"
-                                                   MinRowSpacing="16"
-                                                   MaximumRowsOrColumns="3" />
-                            </ItemsRepeater.Layout>
-                            <ItemsRepeater.ItemTemplate>
-                                <DataTemplate x:DataType="vm:CategoryGroupViewModel">
-                                    <Grid VerticalAlignment="Top" UseLayoutRounding="False">
-                                        <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
-                                        <Border BorderBrush="{StaticResource OutlineVariantBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="24"
-                                                Background="Transparent"
-                                                IsHitTestVisible="False" />
-                                        <StackPanel Margin="18" Spacing="14">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-
-                                                <Button Grid.Column="0"
-                                                        Style="{StaticResource TransparentFlatButtonStyle}"
-                                                        HorizontalAlignment="Left"
-                                                        Tag="{x:Bind Id}"
-                                                        Click="OnCategoryHeaderFilterClick">
-                                                    <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                                                        <Viewbox Width="16" Height="16" UseLayoutRounding="False">
-                                                            <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                                                <Path Data="{x:Bind SolarIconPath}"
-                                                                      Stroke="{x:Bind HeaderForeground, Mode=OneWay}"
-                                                                      StrokeThickness="1.75"
-                                                                      StrokeStartLineCap="Round"
-                                                                      StrokeEndLineCap="Round"
-                                                                      StrokeLineJoin="Round" />
-                                                            </Canvas>
-                                                        </Viewbox>
-                                                        <TextBlock Text="{x:Bind UpperName}"
-                                                                   FontSize="12"
-                                                                   FontWeight="Bold"
-                                                                   CharacterSpacing="80"
-                                                                   Foreground="{x:Bind HeaderForeground, Mode=OneWay}"
-                                                                   VerticalAlignment="Center" />
-                                                    </StackPanel>
-                                                </Button>
-
-                                                <Button Grid.Column="1"
-                                                        Width="28"
-                                                        Height="28"
-                                                        Style="{StaticResource LiquidCircleButtonStyle}"
-                                                        Background="{StaticResource LiquidGlassButtonBrush}"
-                                                        BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
-                                                        Tag="{x:Bind Id}"
-                                                        Click="OnAddActivityInCategoryClick">
-                                                    <Viewbox Width="16" Height="16" UseLayoutRounding="False">
-                                                        <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                                            <Path Data="M12 6V18 M6 12H18"
-                                                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                                                  StrokeThickness="2.25"
-                                                                  StrokeStartLineCap="Round"
-                                                                  StrokeEndLineCap="Round" />
-                                                        </Canvas>
-                                                    </Viewbox>
-                                                </Button>
-                                            </Grid>
-
-                                            <ItemsControl ItemsSource="{x:Bind Activities}">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <StackPanel Spacing="8" />
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:ActivityRowViewModel">
-                                                        <Grid UseLayoutRounding="False">
-                                                            <Border Background="{StaticResource SurfaceContainerHighBrush}" CornerRadius="14" />
-                                                            <Border BorderBrush="#9923262F"
-                                                                    BorderThickness="1"
-                                                                    CornerRadius="14"
-                                                                    Background="Transparent"
-                                                                    IsHitTestVisible="False" />
-                                                            <Grid Margin="12,11" ColumnSpacing="8">
-                                                                <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="*" />
-                                                                    <ColumnDefinition Width="Auto" />
-                                                                    <ColumnDefinition Width="Auto" />
-                                                                </Grid.ColumnDefinitions>
-
-                                                                <Button Grid.Column="0"
-                                                                        Style="{StaticResource TransparentFlatButtonStyle}"
-                                                                        HorizontalAlignment="Stretch"
-                                                                        HorizontalContentAlignment="Stretch"
-                                                                        IsEnabled="{x:Bind CanToggle, Mode=OneWay}"
-                                                                        Tag="{x:Bind}"
-                                                                        Click="OnActivityToggleClick">
-                                                                    <Grid ColumnSpacing="12">
-                                                                        <Grid.ColumnDefinitions>
-                                                                            <ColumnDefinition Width="Auto" />
-                                                                            <ColumnDefinition Width="*" />
-                                                                        </Grid.ColumnDefinitions>
-                                                                        <Grid Grid.Column="0"
-                                                                              Width="26"
-                                                                              Height="26"
-                                                                              VerticalAlignment="Center"
-                                                                              UseLayoutRounding="False">
-                                                                            <Rectangle RadiusX="8"
-                                                                                       RadiusY="8"
-                                                                                       Fill="{x:Bind CheckIndicatorFill, Mode=OneWay}" />
-                                                                            <Rectangle RadiusX="8"
-                                                                                       RadiusY="8"
-                                                                                       Stroke="{x:Bind CheckIndicatorBorder, Mode=OneWay}"
-                                                                                       StrokeThickness="1.25"
-                                                                                       Margin="0.5"
-                                                                                       Fill="Transparent"
-                                                                                       IsHitTestVisible="False" />
-                                                                            <Viewbox Width="16"
-                                                                                     Height="16"
-                                                                                     HorizontalAlignment="Center"
-                                                                                     VerticalAlignment="Center"
-                                                                                     UseLayoutRounding="False"
-                                                                                     Visibility="{x:Bind CheckMarkVisibility, Mode=OneWay}">
-                                                                                <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                                                                    <Path Data="M5.5 12.5L9.8 17L18.5 7.5"
-                                                                                          Stroke="#FF0D0E12"
-                                                                                          StrokeThickness="2.5"
-                                                                                          StrokeStartLineCap="Round"
-                                                                                          StrokeEndLineCap="Round"
-                                                                                          StrokeLineJoin="Round" />
-                                                                                </Canvas>
-                                                                            </Viewbox>
-                                                                        </Grid>
-                                                                        <TextBlock Grid.Column="1"
-                                                                                   Text="{x:Bind Name}"
-                                                                                   FontSize="14"
-                                                                                   FontWeight="Medium"
-                                                                                   TextWrapping="Wrap"
-                                                                                   VerticalAlignment="Center"
-                                                                                   Foreground="{x:Bind TitleForeground, Mode=OneWay}" />
-                                                                    </Grid>
-                                                                </Button>
-
-                                                                <Button Grid.Column="1"
-                                                                        Width="32"
-                                                                        Height="32"
-                                                                        Style="{StaticResource LiquidCircleButtonStyle}"
-                                                                        Visibility="{x:Bind DetailButtonVisibility}"
-                                                                        Background="{StaticResource LiquidGlassButtonBrush}"
-                                                                        BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
-                                                                        Tag="{x:Bind Model}"
-                                                                        Click="OnOpenReadOnlyMarkdownClick"
-                                                                        VerticalAlignment="Center">
-                                                                    <Viewbox Width="15" Height="15" UseLayoutRounding="False">
-                                                                        <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                                                            <Path Data="M11 22H13C16.7712 22 18.6569 22 19.8284 20.8284C21 19.6569 21 17.7712 21 14V10C21 6.2288 21 4.3432 19.8284 3.1716C18.6569 2 16.7712 2 13 2H11C7.2288 2 5.3432 2 4.1716 3.1716C3 4.3432 3 6.2288 3 10V14C3 17.7712 3 19.6569 4.1716 20.8284C5.3432 22 7.2288 22 11 22Z M8 12H16 M8 8H16 M8 16H13"
-                                                                                  Stroke="{StaticResource NeonLimeBrush}"
-                                                                                  StrokeThickness="1.75"
-                                                                                  StrokeStartLineCap="Round"
-                                                                                  StrokeEndLineCap="Round"
-                                                                                  StrokeLineJoin="Round" />
-                                                                        </Canvas>
-                                                                    </Viewbox>
-                                                                </Button>
-
-                                                                <Button Grid.Column="2"
-                                                                        Width="32"
-                                                                        Height="32"
-                                                                        Style="{StaticResource LiquidCircleButtonStyle}"
-                                                                        Background="{StaticResource LiquidGlassButtonBrush}"
-                                                                        BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
-                                                                        Tag="{x:Bind Model}"
-                                                                        Click="OnEditActivityClick"
-                                                                        VerticalAlignment="Center">
-                                                                    <Viewbox Width="14" Height="14" UseLayoutRounding="False">
-                                                                        <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                                                            <Path Data="M22 10.5V12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.286 22 4.9289 22 3.4645 20.5355C2 19.0711 2 16.714 2 12C2 7.286 2 4.9289 3.4645 3.4645C4.9289 2 7.286 2 12 2H13.5 M17.3009 2.8062C18.3759 1.7313 20.1188 1.7313 21.1938 2.8062C22.2687 3.8812 22.2687 5.6242 21.1938 6.6991L13.7513 14.0926L8.4124 15.5876L9.9074 10.2487L17.3009 2.8062Z"
-                                                                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                                                                  StrokeThickness="1.75"
-                                                                                  StrokeStartLineCap="Round"
-                                                                                  StrokeEndLineCap="Round"
-                                                                                  StrokeLineJoin="Round" />
-                                                                        </Canvas>
-                                                                    </Viewbox>
-                                                                </Button>
-                                                            </Grid>
-                                                        </Grid>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsRepeater.ItemTemplate>
-                        </ItemsRepeater>
+                        <!-- REJILLA BENTO DE CATEGORÍAS CON POOL Y ALTURA COMPLETA DEL CONTENIDO -->
+                        <Grid x:Name="CategoriesHostGrid"
+                              ColumnSpacing="16"
+                              RowSpacing="16"
+                              SizeChanged="OnCategoriesHostSizeChanged" />
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
@@ -593,21 +540,20 @@
                                 Background="{StaticResource LiquidGlassButtonBrush}"
                                 BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
                                 Click="OnCloseInspectorClick">
-                            <Viewbox Width="14" Height="14" UseLayoutRounding="False">
-                                <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                    <Path Data="M15 9L9 15 M9 9L15 15"
-                                          Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                          StrokeThickness="1.8"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round" />
-                                </Canvas>
-                            </Viewbox>
+                            <Path Width="14"
+                                  Height="14"
+                                  Data="{x:Bind vm:SolarSystemIcons.Close14}"
+                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                  StrokeThickness="1.65"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  UseLayoutRounding="True" />
                         </Button>
                     </Grid>
 
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="12">
-                            <Grid UseLayoutRounding="False">
+                            <Grid>
                                 <Border Background="{StaticResource SurfaceContainerHighBrush}" CornerRadius="12" />
                                 <Border BorderBrush="{StaticResource OutlineVariantBrush}"
                                         BorderThickness="1"
@@ -643,8 +589,7 @@
               Background="#E60D0E12">
             <Grid Width="340"
                   VerticalAlignment="Center"
-                  HorizontalAlignment="Center"
-                  UseLayoutRounding="False">
+                  HorizontalAlignment="Center">
                 <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
                 <Border BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
                         BorderThickness="1"
@@ -662,15 +607,16 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Viewbox Grid.Column="0" Width="16" Height="16" VerticalAlignment="Center" UseLayoutRounding="False">
-                            <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                <Path Data="M10 20H14C17.7712 20 19.6569 20 20.8284 18.8284C22 17.6569 22 15.7712 22 12C22 8.2288 22 6.3432 20.8284 5.1716C19.6569 4 17.7712 4 14 4H10C6.2288 4 4.3432 4 3.1716 5.1716C2 6.3432 2 8.2288 2 12C2 15.7712 2 17.6569 3.1716 18.8284C4.3432 20 6.2288 20 10 20Z M6 8L8.1589 9.7991C9.9955 11.3296 10.9139 12.0949 12 12.0949C13.0861 12.0949 14.0045 11.3296 15.8411 9.7991L18 8"
-                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                      StrokeThickness="1.75"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round" />
-                            </Canvas>
-                        </Viewbox>
+                        <Path Grid.Column="0"
+                              Width="16"
+                              Height="16"
+                              VerticalAlignment="Center"
+                              Data="{x:Bind vm:SolarSystemIcons.Mail16}"
+                              Stroke="{StaticResource OnSurfaceVariantBrush}"
+                              StrokeThickness="1.6"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              UseLayoutRounding="True" />
                         <TextBox x:Name="LoginEmailBox"
                                  Grid.Column="1"
                                  PlaceholderText="Email"
@@ -682,15 +628,16 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Viewbox Grid.Column="0" Width="16" Height="16" VerticalAlignment="Center" UseLayoutRounding="False">
-                            <Canvas Width="24" Height="24" UseLayoutRounding="False">
-                                <Path Data="M8 22H16C18.8284 22 20.2426 22 21.1213 21.1213C22 20.2426 22 18.8284 22 16C22 13.1716 22 11.7574 21.1213 10.8787C20.2426 10 18.8284 10 16 10H8C5.1716 10 3.7574 10 2.8787 10.8787C2 11.7574 2 13.1716 2 16C2 18.8284 2 20.2426 2.8787 21.1213C3.7574 22 5.1716 22 8 22Z M12 14V18 M6 10V8C6 4.6863 8.6863 2 12 2C15.3137 2 18 4.6863 18 8V10"
-                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                      StrokeThickness="1.75"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round" />
-                            </Canvas>
-                        </Viewbox>
+                        <Path Grid.Column="0"
+                              Width="16"
+                              Height="16"
+                              VerticalAlignment="Center"
+                              Data="{x:Bind vm:SolarSystemIcons.Lock16}"
+                              Stroke="{StaticResource OnSurfaceVariantBrush}"
+                              StrokeThickness="1.6"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              UseLayoutRounding="True" />
                         <PasswordBox x:Name="LoginPasswordBox"
                                      Grid.Column="1"
                                      PlaceholderText="Contraseña" />

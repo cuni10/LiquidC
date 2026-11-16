@@ -17,7 +17,49 @@ extension Color {
 struct UserConfig: Codable, Sendable, Equatable {
     var firstUseDate: String
     var dayRolloverHour: Int
+    var sidebarCategoryIds: [String]?
+    var logsRev: String
+    var categoriesRev: String
+    var activitiesRev: String
+    var configRev: String
     var updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case firstUseDate, dayRolloverHour, sidebarCategoryIds
+        case logsRev, categoriesRev, activitiesRev, configRev, updatedAt
+    }
+
+    init(
+        firstUseDate: String,
+        dayRolloverHour: Int,
+        sidebarCategoryIds: [String]? = nil,
+        logsRev: String = "",
+        categoriesRev: String = "",
+        activitiesRev: String = "",
+        configRev: String = "",
+        updatedAt: String
+    ) {
+        self.firstUseDate = firstUseDate
+        self.dayRolloverHour = dayRolloverHour
+        self.sidebarCategoryIds = sidebarCategoryIds
+        self.logsRev = logsRev
+        self.categoriesRev = categoriesRev
+        self.activitiesRev = activitiesRev
+        self.configRev = configRev
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        firstUseDate = try c.decode(String.self, forKey: .firstUseDate)
+        dayRolloverHour = try c.decode(Int.self, forKey: .dayRolloverHour)
+        sidebarCategoryIds = try? c.decodeIfPresent([String].self, forKey: .sidebarCategoryIds)
+        logsRev = (try? c.decodeIfPresent(String.self, forKey: .logsRev)) ?? ""
+        categoriesRev = (try? c.decodeIfPresent(String.self, forKey: .categoriesRev)) ?? ""
+        activitiesRev = (try? c.decodeIfPresent(String.self, forKey: .activitiesRev)) ?? ""
+        configRev = (try? c.decodeIfPresent(String.self, forKey: .configRev)) ?? ""
+        updatedAt = try c.decode(String.self, forKey: .updatedAt)
+    }
 }
 
 struct CategoryItem: Codable, Sendable, Identifiable, Equatable {

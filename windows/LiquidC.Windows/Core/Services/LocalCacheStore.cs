@@ -135,9 +135,17 @@ public sealed class LocalCacheStore
                 list = JsonSerializer.Deserialize<List<OfflineMutation>>(existing, JsonOptions) ?? [];
             }
 
+            list.RemoveAll(existing =>
+                existing.Type == mutation.Type &&
+                ((mutation.Type == MutationType.UpsertActivity && existing.ActivityPayload?.Id == mutation.ActivityPayload?.Id) ||
+                 (mutation.Type == MutationType.UpsertCategory && existing.CategoryPayload?.Id == mutation.CategoryPayload?.Id) ||
+                 mutation.Type == MutationType.UpdateConfig));
+
             list.Add(mutation);
+            string tempPath = _mutationsFilePath + ".tmp";
             string json = JsonSerializer.Serialize(list, JsonOptions);
-            await File.WriteAllTextAsync(_mutationsFilePath, json);
+            await File.WriteAllTextAsync(tempPath, json);
+            File.Move(tempPath, _mutationsFilePath, overwrite: true);
         }
         finally
         {
@@ -150,8 +158,10 @@ public sealed class LocalCacheStore
         await _ioLock.WaitAsync();
         try
         {
+            string tempPath = _mutationsFilePath + ".tmp";
             string json = JsonSerializer.Serialize(mutations, JsonOptions);
-            await File.WriteAllTextAsync(_mutationsFilePath, json);
+            await File.WriteAllTextAsync(tempPath, json);
+            File.Move(tempPath, _mutationsFilePath, overwrite: true);
         }
         finally
         {

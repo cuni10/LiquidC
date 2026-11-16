@@ -1,9 +1,12 @@
 import Foundation
 import SwiftUI
 
-/// Motor de sincronización Cloud Firestore para iOS 26 con Algoritmo de Coalescencia de Mutaciones
-/// y Barrera de Época (Lamport/Mutation Epoch Guard + Write Debouncing de 350 ms) para evitar
-/// que las casillas se reviertan al tocar rápidamente.
+/// Motor de sincronización Cloud Firestore v3 (iOS 26 ↔ Windows 11):
+/// - Versioned Delta Sync: consulta únicamente 1 documento (users/{uid}/config/main) cada 8 s en primer plano
+///   y al volver al foco para detectar cambios en toggles, categorías, íconos, orden, actividades y barra inferior.
+/// - Atomicidad en documents:commit: agrupa mutaciones + incremento de revisión (*Rev) en 1 solo POST sin repetir
+///   fieldPath dentro del mismo Write.
+/// - Colas persistentes en disco (pendingToggles + offlineMutations) y backoff independiente entre Reads y Writes.
 @MainActor
 final class FirestoreManager: ObservableObject {
     static let sessionVersionKey = "liquidc.session.version.v2"
@@ -36,12 +39,35 @@ final class FirestoreManager: ObservableObject {
         let epoch: Int
     }
 
+    private enum StructuralMutationKind: String, Codable, Sendable {
+        case upsertCategory
+        case upsertActivity
+        case updateConfig
+    }
+
+    private struct PendingStructuralMutation: Codable, Sendable {
+        let kind: StructuralMutationKind
+        var categoryPayload: CategoryItem?
+        var activityPayload: ActivityItem?
+        var configPayload: UserConfig?
+    }
+
     private var pendingToggles: [String: PendingToggleEntry] = [:]
+    private var pendingStructural: [PendingStructuralMutation] = []
+    private var syncedLogsRev: String = ""
+    private var syncedCategoriesRev: String = ""
+    private var syncedActivitiesRev: String = ""
+    private var syncedConfigRev: String = ""
+
+    private var hasPendingCategoryOrderChange: Bool = false
     private var mutationEpoch: Int = 0
     private var inFlightWrites: Int = 0
     private var lastLocalMutationAt: Date = .distantPast
-    private var lastFullPullAt: Date = .distantPast
-    private var quotaBackoffUntil: Date = .distantPast
+    private var lastDeltaCheckAt: Date = .distantPast
+    private var lastLegacyLogPullAt: Date = .distantPast
+    private var lastLegacyMetaPullAt: Date = .distantPast
+    private var readBackoffUntil: Date = .distantPast
+    private var writeBackoffUntil: Date = .distantPast
     private var debounceTask: Task<Void, Never>?
 
     private var currentIdToken: String?
@@ -50,6 +76,7 @@ final class FirestoreManager: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private let localCacheURL: URL
     private let pendingTogglesURL: URL
+    private let offlineMutationsURL: URL
 
     private let refreshTokenKey = "liquidc.auth.refreshToken.v2"
     private let uidKey = "liquidc.auth.uid.v2"
@@ -60,18 +87,21 @@ final class FirestoreManager: ObservableObject {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         self.localCacheURL = docs.appendingPathComponent("liquidc_local_snapshot_v2.json")
         self.pendingTogglesURL = docs.appendingPathComponent("liquidc_pending_toggles_v2.json")
+        self.offlineMutationsURL = docs.appendingPathComponent("liquidc_offline_mutations_v2.json")
 
         let today = LogicalDateService.logicalToday()
         self.selectedDate = today
+        let initialBar = UserDefaults.standard.stringArray(forKey: bottomBarIdsKey)
+        self.bottomBarCategoryIds = initialBar
         self.config = UserConfig(
             firstUseDate: LogicalDateService.isoDateString(from: today),
             dayRolloverHour: LogicalDateService.defaultRolloverHour,
+            sidebarCategoryIds: initialBar,
             updatedAt: ISO8601DateFormatter().string(from: Date())
         )
         self.categories = InitialSeedData.defaultCategories
         self.activities = InitialSeedData.defaultActivities
         self.monthlyLogs = [:]
-        self.bottomBarCategoryIds = UserDefaults.standard.stringArray(forKey: bottomBarIdsKey)
 
         Task {
             await initializeSessionOrReset()
@@ -96,7 +126,8 @@ final class FirestoreManager: ObservableObject {
 
     var bottomBarCategories: [CategoryItem] {
         let all = activeCategories
-        guard let configured = bottomBarCategoryIds else {
+        let configured = config.sidebarCategoryIds ?? bottomBarCategoryIds
+        guard let configured else {
             return all
         }
         let allowed = Set(configured)
@@ -104,21 +135,29 @@ final class FirestoreManager: ObservableObject {
     }
 
     func isCategoryInBottomBar(_ categoryId: String) -> Bool {
-        guard let configured = bottomBarCategoryIds else {
+        let configured = config.sidebarCategoryIds ?? bottomBarCategoryIds
+        guard let configured else {
             return true
         }
         return configured.contains(categoryId)
     }
 
     func toggleBottomBarCategory(_ categoryId: String) {
-        var current = bottomBarCategoryIds ?? activeCategories.map(\.id)
+        var current = config.sidebarCategoryIds ?? bottomBarCategoryIds ?? activeCategories.map(\.id)
         if let idx = current.firstIndex(of: categoryId) {
             current.remove(at: idx)
         } else {
             current.append(categoryId)
         }
         bottomBarCategoryIds = current
+        config.sidebarCategoryIds = current
+        config.updatedAt = ISO8601DateFormatter().string(from: Date())
         UserDefaults.standard.set(current, forKey: bottomBarIdsKey)
+
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
+        saveLocalSnapshot()
+        enqueueStructuralMutation(PendingStructuralMutation(kind: .updateConfig, configPayload: config))
     }
 
     var archivedActivities: [ActivityItem] {
@@ -182,12 +221,15 @@ final class FirestoreManager: ObservableObject {
 
         loadLocalSnapshot()
         loadPendingTogglesFromDisk()
+        loadOfflineMutationsFromDisk()
+
         let ok = await refreshIdToken(using: savedRefresh)
         if ok {
             isLoggedIn = true
             await flushCoalescedToggles()
+            await flushStructuralMutations()
             await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
-            startPollingLoop()
+            startWatchdogLoop()
         } else {
             resetLocalDatabaseToSeed()
             isLoggedIn = false
@@ -249,7 +291,7 @@ final class FirestoreManager: ObservableObject {
             self.isLoggedIn = true
 
             await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
-            startPollingLoop()
+            startWatchdogLoop()
         } catch {
             loginErrorText = error.localizedDescription
         }
@@ -260,6 +302,7 @@ final class FirestoreManager: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         pendingToggles.removeAll()
+        pendingStructural.removeAll()
         currentIdToken = nil
         currentUid = nil
         isOnline = false
@@ -276,13 +319,22 @@ final class FirestoreManager: ObservableObject {
     private func resetLocalDatabaseToSeed() {
         try? FileManager.default.removeItem(at: localCacheURL)
         try? FileManager.default.removeItem(at: pendingTogglesURL)
+        try? FileManager.default.removeItem(at: offlineMutationsURL)
         pendingToggles.removeAll()
-        quotaBackoffUntil = .distantPast
+        pendingStructural.removeAll()
+        syncedLogsRev = ""
+        syncedCategoriesRev = ""
+        syncedActivitiesRev = ""
+        syncedConfigRev = ""
+        readBackoffUntil = .distantPast
+        writeBackoffUntil = .distantPast
+
         let today = LogicalDateService.logicalToday()
         self.selectedDate = today
         self.config = UserConfig(
             firstUseDate: LogicalDateService.isoDateString(from: today),
             dayRolloverHour: LogicalDateService.defaultRolloverHour,
+            sidebarCategoryIds: bottomBarCategoryIds,
             updatedAt: ISO8601DateFormatter().string(from: Date())
         )
         self.categories = InitialSeedData.defaultCategories
@@ -291,7 +343,7 @@ final class FirestoreManager: ObservableObject {
         saveLocalSnapshot()
     }
 
-    // MARK: - Toggle Diario con Algoritmo de Coalescencia (350 ms Debounce + Epoch Guard + Respaldo en Disco)
+    // MARK: - Toggle Diario con Coalescencia (350 ms Debounce + Respaldo en Disco + Atomic Commit)
     func toggleActivity(_ activityId: String) {
         guard isSelectedDateEditable else { return }
 
@@ -319,7 +371,6 @@ final class FirestoreManager: ObservableObject {
         monthlyLogs[ym] = log
         saveLocalSnapshot()
 
-        // Incrementar época de mutación, fusionar y respaldar en disco ante fallos/offline/cuota
         mutationEpoch += 1
         lastLocalMutationAt = Date()
         let key = "\(ym):\(dk):\(activityId)"
@@ -341,26 +392,29 @@ final class FirestoreManager: ObservableObject {
     }
 
     func syncOnForeground() {
-        guard Date() >= quotaBackoffUntil,
-              Date().timeIntervalSince(lastFullPullAt) >= 20 else {
-            return
-        }
         Task { @MainActor in
             await flushCoalescedToggles()
-            await pullRemoteChanges(seedIfEmpty: false, ignoreCooldown: false)
+            await flushStructuralMutations()
+            guard Date() >= readBackoffUntil,
+                  Date().timeIntervalSince(lastDeltaCheckAt) >= 1.5 else {
+                return
+            }
+            await checkRemoteDelta()
         }
     }
 
     func forceSyncNow() {
-        quotaBackoffUntil = .distantPast
+        readBackoffUntil = .distantPast
+        writeBackoffUntil = .distantPast
         Task { @MainActor in
             await flushCoalescedToggles()
+            await flushStructuralMutations()
             await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
         }
     }
 
     private func flushCoalescedToggles() async {
-        guard !pendingToggles.isEmpty, Date() >= quotaBackoffUntil else { return }
+        guard !pendingToggles.isEmpty, Date() >= writeBackoffUntil else { return }
         inFlightWrites += 1
         defer { inFlightWrites -= 1 }
 
@@ -372,87 +426,119 @@ final class FirestoreManager: ObservableObject {
 
         let snapshotEntries = pendingToggles
         let groupedByMonth = Dictionary(grouping: snapshotEntries.values, by: \.yearMonth)
+        let baseDocs = "projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
         let commitURL = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents:commit")!
+        let newLogsRev = generateRevisionStamp()
+        let nowIso = ISO8601DateFormatter().string(from: Date())
+
+        var writes: [[String: Any]] = []
 
         for (ym, entries) in groupedByMonth {
             let docId = "logs_\(ym.replacingOccurrences(of: "-", with: "_"))"
-            let docName = "projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activity_logs/\(docId)"
+            let docName = "\(baseDocs)/activity_logs/\(docId)"
 
-            var transforms: [[String: Any]] = []
+            var primaryTransforms: [[String: Any]] = []
+            var overflowTransforms: [[String: Any]] = []
             let groupedByDay = Dictionary(grouping: entries, by: \.dayKey)
 
             for (dk, dayEntries) in groupedByDay {
+                let fieldPath = "days.`\(dk)`"
                 let toAdd = Array(Set(dayEntries.filter(\.isCompleted).map(\.activityId)))
                 let toRemove = Array(Set(dayEntries.filter { !$0.isCompleted }.map(\.activityId)))
 
                 if !toAdd.isEmpty {
-                    transforms.append([
-                        "fieldPath": "days.`\(dk)`",
+                    primaryTransforms.append([
+                        "fieldPath": fieldPath,
                         "appendMissingElements": [
                             "values": toAdd.map { ["stringValue": $0] }
                         ]
                     ])
                 }
                 if !toRemove.isEmpty {
-                    transforms.append([
-                        "fieldPath": "days.`\(dk)`",
+                    let removeTransform: [String: Any] = [
+                        "fieldPath": fieldPath,
                         "removeAllFromArray": [
                             "values": toRemove.map { ["stringValue": $0] }
                         ]
-                    ])
-                }
-            }
-
-            if !transforms.isEmpty {
-                let start = Date()
-                let payload: [String: Any] = [
-                    "writes": [
-                        [
-                            "update": [
-                                "name": docName,
-                                "fields": [
-                                    "yearMonth": ["stringValue": ym],
-                                    "lastModifiedBy": ["stringValue": "iOS"],
-                                    "updatedAt": ["stringValue": ISO8601DateFormatter().string(from: Date())]
-                                ]
-                            ],
-                            "updateMask": [
-                                "fieldPaths": ["yearMonth", "lastModifiedBy", "updatedAt"]
-                            ]
-                        ],
-                        [
-                            "transform": [
-                                "document": docName,
-                                "fieldTransforms": transforms
-                            ]
-                        ]
                     ]
-                ]
-
-                do {
-                    _ = try await sendJSONRequest(url: commitURL, method: "POST", token: token, payload: payload)
-                    let ms = Int(Date().timeIntervalSince(start) * 1000)
-                    isOnline = true
-                    syncStatusText = "iOS · \(ms)ms"
-                    lastLocalMutationAt = Date()
-
-                    // Solo limpiar las entradas locales después de confirmar HTTP 2xx en Firestore
-                    for entry in entries {
-                        let k = "\(entry.yearMonth):\(entry.dayKey):\(entry.activityId)"
-                        if let current = pendingToggles[k], current.epoch == entry.epoch {
-                            pendingToggles.removeValue(forKey: k)
-                        }
+                    if !toAdd.isEmpty {
+                        overflowTransforms.append(removeTransform)
+                    } else {
+                        primaryTransforms.append(removeTransform)
                     }
-                    savePendingTogglesToDisk()
-                } catch {
-                    isOnline = false
-                    syncStatusText = "Offline"
                 }
             }
+
+            if !primaryTransforms.isEmpty {
+                writes.append([
+                    "update": [
+                        "name": docName,
+                        "fields": [
+                            "yearMonth": ["stringValue": ym],
+                            "lastModifiedBy": ["stringValue": "iOS"],
+                            "updatedAt": ["stringValue": nowIso]
+                        ]
+                    ],
+                    "updateMask": [
+                        "fieldPaths": ["yearMonth", "lastModifiedBy", "updatedAt"]
+                    ],
+                    "updateTransforms": primaryTransforms
+                ])
+            }
+
+            if !overflowTransforms.isEmpty {
+                writes.append([
+                    "transform": [
+                        "document": docName,
+                        "fieldTransforms": overflowTransforms
+                    ]
+                ])
+            }
+        }
+
+        guard !writes.isEmpty else { return }
+
+        writes.append([
+            "update": [
+                "name": "\(baseDocs)/config/main",
+                "fields": [
+                    "logsRev": ["stringValue": newLogsRev],
+                    "lastModifiedBy": ["stringValue": "iOS"],
+                    "updatedAt": ["stringValue": nowIso]
+                ]
+            ],
+            "updateMask": [
+                "fieldPaths": ["logsRev", "lastModifiedBy", "updatedAt"]
+            ]
+        ])
+
+        let start = Date()
+        do {
+            _ = try await sendWriteJSON(url: commitURL, method: "POST", token: token, payload: ["writes": writes])
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            lastLocalMutationAt = Date()
+
+            for entry in snapshotEntries.values {
+                let k = "\(entry.yearMonth):\(entry.dayKey):\(entry.activityId)"
+                if let current = pendingToggles[k], current.epoch == entry.epoch {
+                    pendingToggles.removeValue(forKey: k)
+                }
+            }
+            savePendingTogglesToDisk()
+
+            config.logsRev = newLogsRev
+            syncedLogsRev = newLogsRev
+            saveLocalSnapshot()
+
+            isOnline = true
+            syncStatusText = "iOS · \(ms)ms"
+        } catch {
+            isOnline = false
+            syncStatusText = "Offline"
         }
     }
 
-    // MARK: - ABM de Actividades y Categorías
+    // MARK: - ABM de Actividades, Categorías, Íconos, Orden y Config en Cola Persistente
     func saveActivity(
         existingId: String?,
         name: String,
@@ -497,9 +583,7 @@ final class FirestoreManager: ObservableObject {
         }
 
         saveLocalSnapshot()
-        Task {
-            await upsertRemoteActivity(target)
-        }
+        enqueueStructuralMutation(PendingStructuralMutation(kind: .upsertActivity, activityPayload: target))
     }
 
     func setActivityArchived(_ activityId: String, isArchived: Bool) {
@@ -511,9 +595,7 @@ final class FirestoreManager: ObservableObject {
         let target = activities[idx]
 
         saveLocalSnapshot()
-        Task {
-            await upsertRemoteActivity(target)
-        }
+        enqueueStructuralMutation(PendingStructuralMutation(kind: .upsertActivity, activityPayload: target))
     }
 
     func createCategory(name: String, icon: String = "widget") {
@@ -533,30 +615,29 @@ final class FirestoreManager: ObservableObject {
         )
         categories.append(cat)
 
-        if var currentBarIds = bottomBarCategoryIds {
+        if var currentBarIds = config.sidebarCategoryIds ?? bottomBarCategoryIds {
             currentBarIds.append(cat.id)
             bottomBarCategoryIds = currentBarIds
+            config.sidebarCategoryIds = currentBarIds
             UserDefaults.standard.set(currentBarIds, forKey: bottomBarIdsKey)
+            enqueueStructuralMutation(PendingStructuralMutation(kind: .updateConfig, configPayload: config), flushImmediately: false)
         }
 
         saveLocalSnapshot()
-
-        Task {
-            await upsertRemoteCategory(cat)
-        }
+        enqueueStructuralMutation(PendingStructuralMutation(kind: .upsertCategory, categoryPayload: cat))
     }
 
     func updateCategoryIcon(categoryId: String, icon: String) {
         guard let idx = categories.firstIndex(where: { $0.id == categoryId }) else { return }
+        guard categories[idx].icon != icon else { return }
+
         mutationEpoch += 1
         lastLocalMutationAt = Date()
         categories[idx].icon = icon
         let updated = categories[idx]
-        saveLocalSnapshot()
 
-        Task {
-            await upsertRemoteCategory(updated)
-        }
+        saveLocalSnapshot()
+        enqueueStructuralMutation(PendingStructuralMutation(kind: .upsertCategory, categoryPayload: updated))
     }
 
     func moveCategory(fromId: String, toId: String) {
@@ -569,6 +650,7 @@ final class FirestoreManager: ObservableObject {
 
         mutationEpoch += 1
         lastLocalMutationAt = Date()
+        hasPendingCategoryOrderChange = true
 
         let moved = ordered.remove(at: fromIdx)
         ordered.insert(moved, at: toIdx)
@@ -580,15 +662,149 @@ final class FirestoreManager: ObservableObject {
         }
     }
 
+    func finishCategoryDrag(expectedSourceId: String? = nil) {
+        if let expectedSourceId, draggingCategoryId != expectedSourceId {
+            return
+        }
+        withAnimation(.snappy(duration: 0.16)) {
+            draggingCategoryId = nil
+        }
+        if hasPendingCategoryOrderChange {
+            hasPendingCategoryOrderChange = false
+            persistCategoryOrder()
+        }
+    }
+
     func persistCategoryOrder() {
         mutationEpoch += 1
         lastLocalMutationAt = Date()
         saveLocalSnapshot()
         let snapshotCats = activeCategories
-        Task {
-            for cat in snapshotCats {
-                await upsertRemoteCategory(cat)
+        for (i, cat) in snapshotCats.enumerated() {
+            let flush = (i == snapshotCats.count - 1)
+            enqueueStructuralMutation(
+                PendingStructuralMutation(kind: .upsertCategory, categoryPayload: cat),
+                flushImmediately: flush
+            )
+        }
+    }
+
+    private func enqueueStructuralMutation(_ item: PendingStructuralMutation, flushImmediately: Bool = true) {
+        pendingStructural.removeAll { existing in
+            existing.kind == item.kind &&
+            ((item.kind == .upsertCategory && existing.categoryPayload?.id == item.categoryPayload?.id) ||
+             (item.kind == .upsertActivity && existing.activityPayload?.id == item.activityPayload?.id) ||
+             item.kind == .updateConfig)
+        }
+        pendingStructural.append(item)
+        saveOfflineMutationsToDisk()
+
+        if flushImmediately {
+            Task { @MainActor in
+                await flushStructuralMutations()
             }
+        }
+    }
+
+    private func flushStructuralMutations() async {
+        guard !pendingStructural.isEmpty, Date() >= writeBackoffUntil else { return }
+        inFlightWrites += 1
+        defer { inFlightWrites -= 1 }
+
+        guard let token = await validIdToken(), let uid = currentUid else { return }
+
+        let batch = pendingStructural
+        let baseDocs = "projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
+        let commitURL = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents:commit")!
+        let nowIso = ISO8601DateFormatter().string(from: Date())
+
+        var writes: [[String: Any]] = []
+        var hasCat = false
+        var hasAct = false
+        var hasCfg = false
+        var latestCfg: UserConfig? = nil
+
+        for m in batch {
+            switch m.kind {
+            case .upsertCategory:
+                if let cat = m.categoryPayload {
+                    writes.append(buildCategoryWrite(baseDocs: baseDocs, cat: cat, nowIso: nowIso))
+                    hasCat = true
+                }
+            case .upsertActivity:
+                if let act = m.activityPayload {
+                    writes.append(buildActivityWrite(baseDocs: baseDocs, act: act, nowIso: nowIso))
+                    hasAct = true
+                }
+            case .updateConfig:
+                if let cfg = m.configPayload {
+                    latestCfg = cfg
+                    hasCfg = true
+                }
+            }
+        }
+
+        guard !writes.isEmpty || hasCfg else {
+            pendingStructural.removeAll()
+            saveOfflineMutationsToDisk()
+            return
+        }
+
+        let newCatsRev = hasCat ? generateRevisionStamp() : config.categoriesRev
+        let newActsRev = hasAct ? generateRevisionStamp() : config.activitiesRev
+        let newCfgRev = hasCfg ? generateRevisionStamp() : config.configRev
+
+        var configFields: [String: Any] = [
+            "lastModifiedBy": ["stringValue": "iOS"],
+            "updatedAt": ["stringValue": nowIso]
+        ]
+        var configMask: [String] = ["lastModifiedBy", "updatedAt"]
+
+        if hasCat {
+            configFields["categoriesRev"] = ["stringValue": newCatsRev]
+            configMask.append("categoriesRev")
+        }
+        if hasAct {
+            configFields["activitiesRev"] = ["stringValue": newActsRev]
+            configMask.append("activitiesRev")
+        }
+        if hasCfg, let cfg = latestCfg {
+            configFields["firstUseDate"] = ["stringValue": cfg.firstUseDate]
+            configFields["dayRolloverHour"] = ["integerValue": "\(cfg.dayRolloverHour)"]
+            configFields["sidebarCategoryIds"] = encodeNullableStringArrayField(cfg.sidebarCategoryIds)
+            configFields["configRev"] = ["stringValue": newCfgRev]
+            configMask.append(contentsOf: ["firstUseDate", "dayRolloverHour", "sidebarCategoryIds", "configRev"])
+        }
+
+        writes.append([
+            "update": [
+                "name": "\(baseDocs)/config/main",
+                "fields": configFields
+            ],
+            "updateMask": [
+                "fieldPaths": configMask
+            ]
+        ])
+
+        let start = Date()
+        do {
+            _ = try await sendWriteJSON(url: commitURL, method: "POST", token: token, payload: ["writes": writes])
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            lastLocalMutationAt = Date()
+
+            pendingStructural.removeFirst(min(batch.count, pendingStructural.count))
+            saveOfflineMutationsToDisk()
+
+            if hasCat { config.categoriesRev = newCatsRev; syncedCategoriesRev = newCatsRev }
+            if hasAct { config.activitiesRev = newActsRev; syncedActivitiesRev = newActsRev }
+            if hasCfg { config.configRev = newCfgRev; syncedConfigRev = newCfgRev }
+            saveLocalSnapshot()
+
+            isOnline = true
+            syncStatusText = "iOS · \(ms)ms"
+        } catch {
+            isOnline = false
+            syncStatusText = "Offline"
         }
     }
 
@@ -622,76 +838,165 @@ final class FirestoreManager: ObservableObject {
         return AttachmentItem(name: fileName, url: dlURL, type: type)
     }
 
-    // MARK: - Pull con Barrera de Época y Cuota Spark (1 lectura/min + backoff 429)
-    private func pullCurrentMonthLogsOnly() async {
-        guard Date() >= quotaBackoffUntil else { return }
+    // MARK: - Delta Watchdog (1 lectura config/main -> descarga selectiva)
+    private func checkRemoteDelta() async {
+        guard Date() >= readBackoffUntil else { return }
         guard pendingToggles.isEmpty && inFlightWrites == 0 else { return }
-        guard Date().timeIntervalSince(lastLocalMutationAt) >= 3.0 else { return }
+        guard Date().timeIntervalSince(lastLocalMutationAt) >= 2.5 else { return }
 
         let epochAtStart = mutationEpoch
+        lastDeltaCheckAt = Date()
         let start = Date()
+
         guard let token = await validIdToken(), let uid = currentUid else {
             isOnline = false
             syncStatusText = "Offline"
             return
         }
 
-        let today = LogicalDateService.logicalToday(rolloverHour: config.dayRolloverHour)
-        let ym = LogicalDateService.yearMonthKey(from: today)
-        let docId = LogicalDateService.documentId(from: today)
-        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activity_logs/\(docId)")!
-
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse else {
-            isOnline = false
-            syncStatusText = "Offline"
-            return
-        }
-
-        if http.statusCode == 429 {
-            quotaBackoffUntil = Date().addingTimeInterval(300)
-            isOnline = false
-            syncStatusText = "Offline"
-            return
-        }
+        let baseURL = "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
+        let (cfgDoc, cfgNotFound, cfgOk) = await getSingleDocument(url: URL(string: "\(baseURL)/config/main")!, token: token)
 
         guard mutationEpoch == epochAtStart && pendingToggles.isEmpty else { return }
-
-        var latestOrigin = "iOS"
-        if http.statusCode == 404 {
-            monthlyLogs.removeValue(forKey: ym)
-        } else if (200..<300).contains(http.statusCode),
-                  let doc = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let (parsedMap, origin) = parseMonthlyLogs([doc])
-            if let monthLog = parsedMap[ym] ?? parsedMap.values.first {
-                monthlyLogs[ym] = monthLog
-            }
-            if !origin.isEmpty { latestOrigin = origin }
-        } else {
+        guard cfgOk else {
             isOnline = false
             syncStatusText = "Offline"
             return
         }
 
-        saveLocalSnapshot()
+        if cfgNotFound {
+            await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
+            return
+        }
+
+        guard let cfgDoc else { return }
+        let (remoteCfg, lastOrigin) = parseUserConfig(cfgDoc)
+
+        let pendingCat = pendingStructural.contains { $0.kind == .upsertCategory }
+        let pendingAct = pendingStructural.contains { $0.kind == .upsertActivity }
+        let pendingCfg = pendingStructural.contains { $0.kind == .updateConfig }
+
+        let legacyMetaDue = Date().timeIntervalSince(lastLegacyMetaPullAt) >= 600
+        let needCats = !pendingCat &&
+            ((!remoteCfg.categoriesRev.isEmpty && remoteCfg.categoriesRev != syncedCategoriesRev) ||
+             (remoteCfg.categoriesRev.isEmpty && legacyMetaDue))
+
+        let needActs = !pendingAct &&
+            ((!remoteCfg.activitiesRev.isEmpty && remoteCfg.activitiesRev != syncedActivitiesRev) ||
+             (remoteCfg.activitiesRev.isEmpty && legacyMetaDue))
+
+        let needLogs = pendingToggles.isEmpty &&
+            ((!remoteCfg.logsRev.isEmpty && remoteCfg.logsRev != syncedLogsRev) ||
+             (remoteCfg.logsRev.isEmpty && Date().timeIntervalSince(lastLegacyLogPullAt) >= 60))
+
+        if remoteCfg.categoriesRev.isEmpty && remoteCfg.activitiesRev.isEmpty && legacyMetaDue {
+            lastLegacyMetaPullAt = Date()
+        }
+        if remoteCfg.logsRev.isEmpty && needLogs {
+            lastLegacyLogPullAt = Date()
+        }
+
+        let needCfg = !pendingCfg &&
+            ((!remoteCfg.configRev.isEmpty && remoteCfg.configRev != syncedConfigRev) ||
+             remoteCfg.firstUseDate != config.firstUseDate ||
+             remoteCfg.dayRolloverHour != config.dayRolloverHour ||
+             remoteCfg.sidebarCategoryIds != config.sidebarCategoryIds)
+
+        var changed = false
+
+        if needCfg {
+            config.firstUseDate = remoteCfg.firstUseDate
+            config.dayRolloverHour = remoteCfg.dayRolloverHour
+            config.sidebarCategoryIds = remoteCfg.sidebarCategoryIds
+            config.configRev = remoteCfg.configRev
+            config.updatedAt = remoteCfg.updatedAt
+            syncedConfigRev = remoteCfg.configRev
+            applyRemoteSidebarToDefaults(remoteCfg.sidebarCategoryIds)
+            changed = true
+        }
+
+        if needCats,
+           let catsJSON = try? await getJSON(url: URL(string: "\(baseURL)/categories?pageSize=100")!, token: token),
+           let docs = catsJSON["documents"] as? [[String: Any]], !docs.isEmpty,
+           mutationEpoch == epochAtStart {
+            let parsed = parseCategories(docs)
+            if !parsed.isEmpty {
+                self.categories = parsed.sorted { $0.order < $1.order }
+                config.categoriesRev = remoteCfg.categoriesRev
+                syncedCategoriesRev = remoteCfg.categoriesRev
+                changed = true
+            }
+        }
+
+        if needActs,
+           let actsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activities?pageSize=200")!, token: token),
+           let docs = actsJSON["documents"] as? [[String: Any]], !docs.isEmpty,
+           mutationEpoch == epochAtStart {
+            let parsed = parseActivities(docs)
+            if !parsed.isEmpty {
+                self.activities = parsed.sorted { $0.order < $1.order }
+                config.activitiesRev = remoteCfg.activitiesRev
+                syncedActivitiesRev = remoteCfg.activitiesRev
+                changed = true
+            }
+        }
+
+        if needLogs {
+            if await pullActiveMonthsLogs(baseURL: baseURL, token: token, epochAtStart: epochAtStart) {
+                config.logsRev = remoteCfg.logsRev
+                syncedLogsRev = remoteCfg.logsRev
+                changed = true
+            }
+        }
+
+        guard mutationEpoch == epochAtStart else { return }
+
+        if changed {
+            saveLocalSnapshot()
+        }
+
         let ms = Int(Date().timeIntervalSince(start) * 1000)
         isOnline = true
-        syncStatusText = "\(latestOrigin) · \(ms)ms"
+        syncStatusText = "\(lastOrigin.isEmpty ? "iOS" : lastOrigin) · \(ms)ms"
+    }
+
+    private func pullActiveMonthsLogs(baseURL: String, token: String, epochAtStart: Int) async -> Bool {
+        let today = LogicalDateService.logicalToday(rolloverHour: config.dayRolloverHour)
+        let cal = Calendar.current
+        var refDates: [Date] = [today]
+        if cal.component(.day, from: today) <= 2,
+           let prevMonth = cal.date(byAdding: .month, value: -1, to: today) {
+            refDates.append(prevMonth)
+        }
+
+        var fetchedAny = false
+        for refDate in refDates {
+            let ym = LogicalDateService.yearMonthKey(from: refDate)
+            let docId = LogicalDateService.documentId(from: refDate)
+            let (doc, notFound, ok) = await getSingleDocument(url: URL(string: "\(baseURL)/activity_logs/\(docId)")!, token: token)
+
+            guard mutationEpoch == epochAtStart && pendingToggles.isEmpty else { return false }
+            guard ok else { return fetchedAny }
+
+            if notFound {
+                monthlyLogs.removeValue(forKey: ym)
+                fetchedAny = true
+            } else if let doc {
+                let (parsedMap, _) = parseMonthlyLogs([doc])
+                if let monthLog = parsedMap[ym] ?? parsedMap.values.first {
+                    monthlyLogs[ym] = monthLog
+                    fetchedAny = true
+                }
+            }
+        }
+        return fetchedAny
     }
 
     private func pullRemoteChanges(seedIfEmpty: Bool, ignoreCooldown: Bool) async {
         if !ignoreCooldown {
-            if Date() < quotaBackoffUntil { return }
-            if !pendingToggles.isEmpty || inFlightWrites > 0 {
-                return
-            }
-            if Date().timeIntervalSince(lastLocalMutationAt) < 3.0 {
-                return
-            }
+            if Date() < readBackoffUntil { return }
+            if !pendingToggles.isEmpty || inFlightWrites > 0 { return }
+            if Date().timeIntervalSince(lastLocalMutationAt) < 2.5 { return }
         }
 
         let epochAtStart = mutationEpoch
@@ -703,14 +1008,38 @@ final class FirestoreManager: ObservableObject {
         }
 
         let baseURL = "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
+        let pendingCat = pendingStructural.contains { $0.kind == .upsertCategory }
+        let pendingAct = pendingStructural.contains { $0.kind == .upsertActivity }
+        let pendingCfg = pendingStructural.contains { $0.kind == .updateConfig }
+
+        var latestOrigin = "iOS"
+        let (cfgDoc, cfgNotFound, _) = await getSingleDocument(url: URL(string: "\(baseURL)/config/main")!, token: token)
+        if let cfgDoc {
+            let (remoteCfg, origin) = parseUserConfig(cfgDoc)
+            if !origin.isEmpty { latestOrigin = origin }
+            if !pendingCfg && mutationEpoch == epochAtStart {
+                config.firstUseDate = remoteCfg.firstUseDate
+                config.dayRolloverHour = remoteCfg.dayRolloverHour
+                config.sidebarCategoryIds = remoteCfg.sidebarCategoryIds
+                config.configRev = remoteCfg.configRev
+                syncedConfigRev = remoteCfg.configRev
+                applyRemoteSidebarToDefaults(remoteCfg.sidebarCategoryIds)
+            }
+            config.logsRev = remoteCfg.logsRev
+            config.categoriesRev = remoteCfg.categoriesRev
+            config.activitiesRev = remoteCfg.activitiesRev
+            if !pendingCat { syncedCategoriesRev = remoteCfg.categoriesRev }
+            if !pendingAct { syncedActivitiesRev = remoteCfg.activitiesRev }
+            if pendingToggles.isEmpty { syncedLogsRev = remoteCfg.logsRev }
+        }
 
         if let catsJSON = try? await getJSON(url: URL(string: "\(baseURL)/categories?pageSize=100")!, token: token) {
             if let docs = catsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
                 let parsed = parseCategories(docs)
-                if !parsed.isEmpty, mutationEpoch == epochAtStart {
+                if !parsed.isEmpty, mutationEpoch == epochAtStart, !pendingCat {
                     self.categories = parsed.sorted { $0.order < $1.order }
                 }
-            } else if seedIfEmpty {
+            } else if seedIfEmpty || cfgNotFound {
                 await seedInitialData(uid: uid, token: token)
             }
         }
@@ -718,12 +1047,11 @@ final class FirestoreManager: ObservableObject {
         if let actsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activities?pageSize=200")!, token: token),
            let docs = actsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
             let parsed = parseActivities(docs)
-            if !parsed.isEmpty, mutationEpoch == epochAtStart {
+            if !parsed.isEmpty, mutationEpoch == epochAtStart, !pendingAct {
                 self.activities = parsed.sorted { $0.order < $1.order }
             }
         }
 
-        var latestOrigin = "iOS"
         guard let logsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activity_logs?pageSize=24")!, token: token) else {
             isOnline = false
             syncStatusText = "Offline"
@@ -748,54 +1076,69 @@ final class FirestoreManager: ObservableObject {
                 parsedLogs[pending.yearMonth] = mLog
             }
             self.monthlyLogs = parsedLogs
-            if !origin.isEmpty {
-                latestOrigin = origin
-            }
+            if !origin.isEmpty { latestOrigin = origin }
         } else {
             self.monthlyLogs = [:]
         }
 
         saveLocalSnapshot()
-        lastFullPullAt = Date()
+        lastLegacyMetaPullAt = Date()
+        lastLegacyLogPullAt = Date()
+        lastDeltaCheckAt = Date()
         let ms = Int(Date().timeIntervalSince(start) * 1000)
         self.isOnline = true
         self.syncStatusText = "\(latestOrigin) · \(ms)ms"
     }
 
     private func seedInitialData(uid: String, token: String) async {
+        let baseDocs = "projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
+        let commitURL = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents:commit")!
+        let nowIso = ISO8601DateFormatter().string(from: Date())
+
+        var writes: [[String: Any]] = [[
+            "update": [
+                "name": "\(baseDocs)/config/main",
+                "fields": [
+                    "firstUseDate": ["stringValue": config.firstUseDate],
+                    "dayRolloverHour": ["integerValue": "\(config.dayRolloverHour)"],
+                    "sidebarCategoryIds": encodeNullableStringArrayField(config.sidebarCategoryIds),
+                    "logsRev": ["stringValue": config.logsRev],
+                    "categoriesRev": ["stringValue": config.categoriesRev],
+                    "activitiesRev": ["stringValue": config.activitiesRev],
+                    "configRev": ["stringValue": config.configRev],
+                    "lastModifiedBy": ["stringValue": "iOS"],
+                    "updatedAt": ["stringValue": nowIso]
+                ]
+            ]
+        ]]
         for cat in categories {
-            await upsertRemoteCategory(cat)
+            writes.append(buildCategoryWrite(baseDocs: baseDocs, cat: cat, nowIso: nowIso))
         }
         for act in activities {
-            await upsertRemoteActivity(act)
+            writes.append(buildActivityWrite(baseDocs: baseDocs, act: act, nowIso: nowIso))
         }
+        _ = try? await sendWriteJSON(url: commitURL, method: "POST", token: token, payload: ["writes": writes])
     }
 
-    private func upsertRemoteCategory(_ cat: CategoryItem) async {
-        inFlightWrites += 1
-        defer { inFlightWrites -= 1 }
-        guard let token = await validIdToken(), let uid = currentUid else { return }
-        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/categories/\(cat.id)")!
-        let payload: [String: Any] = [
-            "fields": [
-                "id": ["stringValue": cat.id],
-                "name": ["stringValue": cat.name],
-                "icon": ["stringValue": cat.icon],
-                "order": ["integerValue": "\(cat.order)"],
-                "isArchived": ["booleanValue": cat.isArchived],
-                "createdAt": ["stringValue": cat.createdAt]
+    private func buildCategoryWrite(baseDocs: String, cat: CategoryItem, nowIso: String) -> [String: Any] {
+        [
+            "update": [
+                "name": "\(baseDocs)/categories/\(cat.id)",
+                "fields": [
+                    "id": ["stringValue": cat.id],
+                    "name": ["stringValue": cat.name],
+                    "icon": ["stringValue": cat.icon],
+                    "order": ["integerValue": "\(cat.order)"],
+                    "isArchived": ["booleanValue": cat.isArchived],
+                    "createdAt": ["stringValue": cat.createdAt],
+                    "lastModifiedBy": ["stringValue": "iOS"],
+                    "updatedAt": ["stringValue": nowIso]
+                ]
             ]
         ]
-        if (try? await sendJSONRequest(url: url, method: "PATCH", token: token, payload: payload)) != nil {
-            lastLocalMutationAt = Date()
-        }
     }
 
-    private func upsertRemoteActivity(_ act: ActivityItem) async {
-        inFlightWrites += 1
-        defer { inFlightWrites -= 1 }
-        guard let token = await validIdToken(), let uid = currentUid else { return }
-        let url = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activities/\(act.id)")!
+    private func buildActivityWrite(baseDocs: String, act: ActivityItem, nowIso: String) -> [String: Any] {
         let attValues: [[String: Any]] = act.attachments.map { a in
             [
                 "mapValue": [
@@ -818,15 +1161,68 @@ final class FirestoreManager: ObservableObject {
             "attachments": ["arrayValue": ["values": attValues]],
             "isArchived": ["booleanValue": act.isArchived],
             "createdAt": ["stringValue": act.createdAt],
-            "lastModifiedBy": ["stringValue": "iOS"]
+            "lastModifiedBy": ["stringValue": "iOS"],
+            "updatedAt": ["stringValue": nowIso]
         ]
-        if let archivedAt = act.archivedAt {
+        if let archivedAt = act.archivedAt, !archivedAt.isEmpty {
             fields["archivedAt"] = ["stringValue": archivedAt]
         }
 
-        if (try? await sendJSONRequest(url: url, method: "PATCH", token: token, payload: ["fields": fields])) != nil {
-            lastLocalMutationAt = Date()
+        return [
+            "update": [
+                "name": "\(baseDocs)/activities/\(act.id)",
+                "fields": fields
+            ]
+        ]
+    }
+
+    private func encodeNullableStringArrayField(_ ids: [String]?) -> [String: Any] {
+        if let ids {
+            return [
+                "arrayValue": [
+                    "values": ids.map { ["stringValue": $0] }
+                ]
+            ]
         }
+        return ["nullValue": NSNull()]
+    }
+
+    private func applyRemoteSidebarToDefaults(_ ids: [String]?) {
+        bottomBarCategoryIds = ids
+        if let ids {
+            UserDefaults.standard.set(ids, forKey: bottomBarIdsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: bottomBarIdsKey)
+        }
+    }
+
+    private func parseUserConfig(_ doc: [String: Any]) -> (UserConfig, String) {
+        guard let f = doc["fields"] as? [String: Any] else {
+            return (config, "iOS")
+        }
+        let origin = stringField(f, "lastModifiedBy", fallback: "iOS")
+
+        var sidebarIds: [String]? = nil
+        if let sideProp = f["sidebarCategoryIds"] as? [String: Any],
+           let arrVal = sideProp["arrayValue"] as? [String: Any] {
+            if let vals = arrVal["values"] as? [[String: Any]] {
+                sidebarIds = vals.compactMap { $0["stringValue"] as? String }.filter { !$0.isEmpty }
+            } else {
+                sidebarIds = []
+            }
+        }
+
+        let cfg = UserConfig(
+            firstUseDate: stringField(f, "firstUseDate", fallback: config.firstUseDate),
+            dayRolloverHour: intField(f, "dayRolloverHour", fallback: 4),
+            sidebarCategoryIds: sidebarIds,
+            logsRev: stringField(f, "logsRev", fallback: ""),
+            categoriesRev: stringField(f, "categoriesRev", fallback: ""),
+            activitiesRev: stringField(f, "activitiesRev", fallback: ""),
+            configRev: stringField(f, "configRev", fallback: ""),
+            updatedAt: stringField(f, "updatedAt", fallback: ISO8601DateFormatter().string(from: Date()))
+        )
+        return (cfg, origin)
     }
 
     private func parseCategories(_ docs: [[String: Any]]) -> [CategoryItem] {
@@ -920,6 +1316,10 @@ final class FirestoreManager: ObservableObject {
         return (result, latestOrigin)
     }
 
+    private func generateRevisionStamp() -> String {
+        "\(Int(Date().timeIntervalSince1970 * 1000))_\(UUID().uuidString.prefix(6).lowercased())"
+    }
+
     private func extractDocId(_ doc: [String: Any]) -> String {
         guard let full = doc["name"] as? String else { return "" }
         return full.components(separatedBy: "/").last ?? full
@@ -976,13 +1376,36 @@ final class FirestoreManager: ObservableObject {
         return true
     }
 
+    private func getSingleDocument(url: URL, token: String) async -> (doc: [String: Any]?, notFound: Bool, ok: Bool) {
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else {
+            return (nil, false, false)
+        }
+        if http.statusCode == 404 {
+            return (nil, true, true)
+        }
+        if http.statusCode == 429 {
+            readBackoffUntil = Date().addingTimeInterval(300)
+            return (nil, false, false)
+        }
+        guard (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return (nil, false, false)
+        }
+        return (json, false, true)
+    }
+
     private func getJSON(url: URL, token: String) async throws -> [String: Any] {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode == 429 {
-            quotaBackoffUntil = Date().addingTimeInterval(300)
+            readBackoffUntil = Date().addingTimeInterval(300)
             throw URLError(.badServerResponse)
         }
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
@@ -992,7 +1415,7 @@ final class FirestoreManager: ObservableObject {
         return json
     }
 
-    private func sendJSONRequest(url: URL, method: String, token: String, payload: [String: Any]) async throws -> [String: Any] {
+    private func sendWriteJSON(url: URL, method: String, token: String, payload: [String: Any]) async throws -> [String: Any] {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1000,7 +1423,7 @@ final class FirestoreManager: ObservableObject {
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let (data, resp) = try await URLSession.shared.data(for: req)
         if let http = resp as? HTTPURLResponse, http.statusCode == 429 {
-            quotaBackoffUntil = Date().addingTimeInterval(300)
+            writeBackoffUntil = Date().addingTimeInterval(300)
             throw URLError(.badServerResponse)
         }
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -1009,23 +1432,30 @@ final class FirestoreManager: ObservableObject {
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
-    private func startPollingLoop() {
+    private func startWatchdogLoop() {
         pollTask?.cancel()
         pollTask = Task { @MainActor in
             var tick = 0
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
                 if Task.isCancelled { break }
-                if Date() < quotaBackoffUntil { continue }
-
-                if !pendingToggles.isEmpty && Date().timeIntervalSince(lastLocalMutationAt) >= 0.35 {
-                    await flushCoalescedToggles()
-                }
                 tick += 1
-                if tick % 10 == 0 {
+
+                if Date() >= writeBackoffUntil {
+                    if !pendingToggles.isEmpty && Date().timeIntervalSince(lastLocalMutationAt) >= 0.35 {
+                        await flushCoalescedToggles()
+                    }
+                    if !pendingStructural.isEmpty {
+                        await flushStructuralMutations()
+                    }
+                }
+
+                if Date() < readBackoffUntil { continue }
+
+                if tick % 75 == 0 {
                     await pullRemoteChanges(seedIfEmpty: false, ignoreCooldown: false)
                 } else {
-                    await pullCurrentMonthLogsOnly()
+                    await checkRemoteDelta()
                 }
             }
         }
@@ -1054,11 +1484,30 @@ final class FirestoreManager: ObservableObject {
         }
     }
 
+    private func loadOfflineMutationsFromDisk() {
+        guard FileManager.default.fileExists(atPath: offlineMutationsURL.path),
+              let data = try? Data(contentsOf: offlineMutationsURL),
+              let decoded = try? JSONDecoder().decode([PendingStructuralMutation].self, from: data) else {
+            return
+        }
+        pendingStructural = decoded
+    }
+
+    private func saveOfflineMutationsToDisk() {
+        if let data = try? JSONEncoder().encode(pendingStructural) {
+            try? data.write(to: offlineMutationsURL, options: .atomic)
+        }
+    }
+
     private struct LocalSnapshotEnvelope: Codable {
         var config: UserConfig
         var categories: [CategoryItem]
         var activities: [ActivityItem]
         var monthlyLogs: [String: MonthlyActivityLog]
+        var syncedLogsRev: String?
+        var syncedCategoriesRev: String?
+        var syncedActivitiesRev: String?
+        var syncedConfigRev: String?
     }
 
     private func loadLocalSnapshot() {
@@ -1071,6 +1520,10 @@ final class FirestoreManager: ObservableObject {
         self.categories = decoded.categories
         self.activities = decoded.activities
         self.monthlyLogs = decoded.monthlyLogs
+        self.syncedLogsRev = decoded.syncedLogsRev ?? ""
+        self.syncedCategoriesRev = decoded.syncedCategoriesRev ?? ""
+        self.syncedActivitiesRev = decoded.syncedActivitiesRev ?? ""
+        self.syncedConfigRev = decoded.syncedConfigRev ?? ""
     }
 
     private func saveLocalSnapshot() {
@@ -1078,7 +1531,11 @@ final class FirestoreManager: ObservableObject {
             config: config,
             categories: categories,
             activities: activities,
-            monthlyLogs: monthlyLogs
+            monthlyLogs: monthlyLogs,
+            syncedLogsRev: syncedLogsRev,
+            syncedCategoriesRev: syncedCategoriesRev,
+            syncedActivitiesRev: syncedActivitiesRev,
+            syncedConfigRev: syncedConfigRev
         )
         if let data = try? JSONEncoder().encode(envelope) {
             try? data.write(to: localCacheURL, options: .atomic)

@@ -10,6 +10,21 @@ public sealed class UserConfig
     [JsonPropertyName("dayRolloverHour")]
     public int DayRolloverHour { get; set; } = 4;
 
+    [JsonPropertyName("sidebarCategoryIds")]
+    public List<string>? SidebarCategoryIds { get; set; }
+
+    [JsonPropertyName("logsRev")]
+    public string LogsRev { get; set; } = string.Empty;
+
+    [JsonPropertyName("categoriesRev")]
+    public string CategoriesRev { get; set; } = string.Empty;
+
+    [JsonPropertyName("activitiesRev")]
+    public string ActivitiesRev { get; set; } = string.Empty;
+
+    [JsonPropertyName("configRev")]
+    public string ConfigRev { get; set; } = string.Empty;
+
     [JsonPropertyName("updatedAt")]
     public string UpdatedAt { get; set; } = DateTime.UtcNow.ToString("O");
 }
@@ -108,6 +123,18 @@ public sealed class LocalCacheSnapshot
 
     [JsonPropertyName("monthlyLogs")]
     public Dictionary<string, MonthlyActivityLog> MonthlyLogs { get; set; } = [];
+
+    [JsonPropertyName("syncedLogsRev")]
+    public string SyncedLogsRev { get; set; } = string.Empty;
+
+    [JsonPropertyName("syncedCategoriesRev")]
+    public string SyncedCategoriesRev { get; set; } = string.Empty;
+
+    [JsonPropertyName("syncedActivitiesRev")]
+    public string SyncedActivitiesRev { get; set; } = string.Empty;
+
+    [JsonPropertyName("syncedConfigRev")]
+    public string SyncedConfigRev { get; set; } = string.Empty;
 }
 
 public enum MutationType

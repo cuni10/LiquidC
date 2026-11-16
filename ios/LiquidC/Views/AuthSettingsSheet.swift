@@ -30,20 +30,32 @@ struct AuthSettingsSheet: View {
                     .tint(Color.neonLime)
                 }
 
-                Section("Menú inferior") {
+                Section("Menú inferior e Íconos") {
                     ForEach(store.activeCategories) { cat in
-                        Toggle(
-                            isOn: Binding(
-                                get: { store.isCategoryInBottomBar(cat.id) },
-                                set: { _ in store.toggleBottomBarCategory(cat.id) }
-                            )
-                        ) {
-                            HStack(spacing: 10) {
-                                SolarIcon(kind: SolarIconKind.forCategory(cat), size: 16, color: .onSurfaceVariant)
-                                Text(cat.name)
+                        HStack(spacing: 10) {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                let currentKey = SolarIconKind.forCategory(cat).rawValue
+                                let opts = SolarIconKind.selectableCategoryIcons
+                                let idx = opts.firstIndex(where: { $0.key == currentKey }) ?? 0
+                                let next = opts[(idx + 1) % opts.count]
+                                store.updateCategoryIcon(categoryId: cat.id, icon: next.key)
+                            } label: {
+                                SolarIcon(kind: SolarIconKind.forCategory(cat), size: 16, color: .neonLime)
+                                    .frame(width: 30, height: 30)
+                                    .background(Color.surfaceContainerHigh, in: Circle())
                             }
+                            .buttonStyle(.borderless)
+
+                            Toggle(
+                                cat.name,
+                                isOn: Binding(
+                                    get: { store.isCategoryInBottomBar(cat.id) },
+                                    set: { _ in store.toggleBottomBarCategory(cat.id) }
+                                )
+                            )
+                            .tint(Color.neonLime)
                         }
-                        .tint(Color.neonLime)
                     }
                 }
 

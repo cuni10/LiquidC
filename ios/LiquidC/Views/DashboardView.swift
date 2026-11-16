@@ -59,7 +59,15 @@ struct DashboardView: View {
                                 .opacity(store.draggingCategoryId == category.id ? 0.55 : 1.0)
                                 .onDrag {
                                     store.draggingCategoryId = category.id
-                                    return NSItemProvider(object: category.id as NSString)
+                                    let provider = LifecycleItemProvider(object: category.id as NSString)
+                                    let sourceId = category.id
+                                    let storeRef = store
+                                    provider.onEnd = {
+                                        Task { @MainActor in
+                                            storeRef.finishCategoryDrag(expectedSourceId: sourceId)
+                                        }
+                                    }
+                                    return provider
                                 }
                                 .onDrop(
                                     of: [.text],
@@ -72,7 +80,7 @@ struct DashboardView: View {
                     .padding(.bottom, 24)
                 }
                 .onDrop(of: [.text], isTargeted: nil) { _ in
-                    store.draggingCategoryId = nil
+                    store.finishCategoryDrag()
                     return false
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
@@ -98,7 +106,10 @@ struct DashboardView: View {
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active && store.isLoggedIn {
+                store.finishCategoryDrag()
                 store.syncOnForeground()
+            } else if newPhase != .active {
+                store.finishCategoryDrag()
             }
         }
         .sheet(item: $readingActivity) { act in
@@ -330,6 +341,14 @@ struct DashboardView: View {
     }
 }
 
+private final class LifecycleItemProvider: NSItemProvider {
+    var onEnd: (@Sendable () -> Void)?
+
+    deinit {
+        onEnd?()
+    }
+}
+
 private struct CategoryDropDelegate: DropDelegate {
     let targetId: String
     let store: FirestoreManager
@@ -352,8 +371,7 @@ private struct CategoryDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let storeRef = store
         Task { @MainActor in
-            storeRef.persistCategoryOrder()
-            storeRef.draggingCategoryId = nil
+            storeRef.finishCategoryDrag()
         }
         return true
     }
