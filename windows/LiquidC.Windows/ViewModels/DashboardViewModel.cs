@@ -13,12 +13,34 @@ public sealed class GridCellViewModel : ObservableObject
 {
     private int _completedCount;
     private bool _isSelected;
+    private double _weekOpacity = 1.0;
+    private double _cellSize = 22.0;
 
     public DateOnly Date { get; init; }
     public string DateFormatted => Date.ToString("dddd dd MMM");
     public bool IsFuture { get; init; }
     public bool IsToday { get; init; }
     public bool IsEditable { get; init; }
+
+    public double WeekOpacity
+    {
+        get => _weekOpacity;
+        set
+        {
+            if (SetProperty(ref _weekOpacity, value))
+            {
+                OnPropertyChanged(nameof(CellOpacity));
+            }
+        }
+    }
+
+    public double CellSize
+    {
+        get => _cellSize;
+        set => SetProperty(ref _cellSize, value);
+    }
+
+    public double CellOpacity => IsSelected ? Math.Max(WeekOpacity, 0.92) : WeekOpacity;
 
     /// <summary>
     /// Inicial del día de la semana para mostrar en cada casilla de la grilla (L, M, X, J, V, S, D).
@@ -54,6 +76,7 @@ public sealed class GridCellViewModel : ObservableObject
         {
             if (SetProperty(ref _isSelected, value))
             {
+                OnPropertyChanged(nameof(CellOpacity));
                 NotifyBrushes();
             }
         }
@@ -63,20 +86,22 @@ public sealed class GridCellViewModel : ObservableObject
     public SolidColorBrush CellBorderBrush => IsSelected
         ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0)) // #B8F500
         : IsToday
-            ? new SolidColorBrush(Color.FromArgb(140, 184, 245, 0))
-            : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+            ? new SolidColorBrush(Color.FromArgb(145, 184, 245, 0))
+            : IsFuture
+                ? new SolidColorBrush(Color.FromArgb(0, 0, 0, 0))
+                : new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
 
     public SolidColorBrush DayLetterForeground
     {
         get
         {
             if (IsFuture)
-                return new SolidColorBrush(Color.FromArgb(65, 148, 153, 166));
+                return new SolidColorBrush(Color.FromArgb(72, 148, 153, 166));
             if (CompletedCount >= 2)
-                return new SolidColorBrush(Color.FromArgb(230, 13, 14, 18)); // #0D0E12 oscuro sobre verde intenso
+                return new SolidColorBrush(Color.FromArgb(235, 13, 14, 18)); // #0D0E12 oscuro sobre verde intenso
             if (CompletedCount == 1)
                 return new SolidColorBrush(Color.FromArgb(235, 242, 244, 247));
-            return new SolidColorBrush(Color.FromArgb(140, 148, 153, 166));
+            return new SolidColorBrush(Color.FromArgb(160, 148, 153, 166));
         }
     }
 
@@ -91,14 +116,14 @@ public sealed class GridCellViewModel : ObservableObject
     {
         if (isFuture)
         {
-            return new SolidColorBrush(Color.FromArgb(90, 30, 33, 41));
+            return new SolidColorBrush(Color.FromArgb(105, 30, 33, 41));
         }
 
         return count switch
         {
-            <= 0 => new SolidColorBrush(Color.FromArgb(255, 30, 33, 41)),    // #1E2129
-            1 => new SolidColorBrush(Color.FromArgb(77, 184, 245, 0)),       // 30% #B8F500
-            2 => new SolidColorBrush(Color.FromArgb(140, 184, 245, 0)),      // 55% #B8F500
+            <= 0 => new SolidColorBrush(Color.FromArgb(255, 44, 48, 61)),    // #2C303D visible suave
+            1 => new SolidColorBrush(Color.FromArgb(90, 184, 245, 0)),       // 35% #B8F500
+            2 => new SolidColorBrush(Color.FromArgb(148, 184, 245, 0)),      // 58% #B8F500
             3 => new SolidColorBrush(Color.FromArgb(204, 184, 245, 0)),      // 80% #B8F500
             _ => new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))       // 100% #B8F500
         };
@@ -150,7 +175,7 @@ public sealed class ActivityRowViewModel : ObservableObject
         : new SolidColorBrush(Color.FromArgb(255, 18, 19, 24)); // #121318
 
     public SolidColorBrush CheckIndicatorBorder => IsCompletedOnSelectedDate
-        ? new SolidColorBrush(Color.FromArgb(255, 184, 245, 0))
+        ? new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)) // Sin borde sobre relleno sólido para eliminar costuras en esquinas
         : new SolidColorBrush(Color.FromArgb(255, 52, 56, 68)); // #343844
 
     public SolidColorBrush TitleForeground => IsCompletedOnSelectedDate
@@ -216,12 +241,24 @@ public sealed class DashboardViewModel : ObservableObject
     private bool _isCloudOnline;
     private bool _isSelectedDateEditable = true;
     private ActivityItem? _inspectedActivity;
+    private double _currentGridCellSize = 22.0;
 
     public ObservableCollection<GridWeekColumnViewModel> GridColumns { get; } = [];
     public ObservableCollection<CategoryGroupViewModel> Column1Categories { get; } = [];
-    public ObservableCollection<CategoryGroupViewModel> Column2And3Categories { get; } = [];
+    public ObservableCollection<CategoryGroupViewModel> Column2Categories { get; } = [];
+    public ObservableCollection<CategoryGroupViewModel> Column3Categories { get; } = [];
     public ObservableCollection<ActivityItem> ArchivedActivities { get; } = [];
     public ObservableCollection<string> SelectedDayReadOnlySummary { get; } = [];
+
+    public event Action? BentoLayoutInvalidated;
+
+    public Visibility Column2Visibility => Column2Categories.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility Column3Visibility => Column3Categories.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public bool HasColumn2 => Column2Categories.Count > 0;
+    public bool HasColumn3 => Column3Categories.Count > 0;
+    public string CurrentUserEmailDisplay => string.IsNullOrWhiteSpace(_authService.CurrentEmail)
+        ? "cuticraft@gmail.com"
+        : _authService.CurrentEmail;
 
     public bool IsLoggedIn
     {
@@ -640,6 +677,26 @@ public sealed class DashboardViewModel : ObservableObject
         });
     }
 
+    public void UpdateActivityGridSizing(double availableWidth)
+    {
+        if (availableWidth <= 40) return;
+
+        int cols = Math.Max(1, GridColumns.Count);
+        double newSize = cols <= 12
+            ? Math.Clamp(Math.Floor((availableWidth - (cols - 1) * 4.0) / cols), 15.0, 26.0)
+            : 22.0;
+
+        _currentGridCellSize = newSize;
+
+        foreach (GridWeekColumnViewModel col in GridColumns)
+        {
+            foreach (GridCellViewModel cell in col.Days)
+            {
+                cell.CellSize = newSize;
+            }
+        }
+    }
+
     private void RebuildAllViewModels()
     {
         int rollover = _snapshot.Config.DayRolloverHour;
@@ -672,14 +729,28 @@ public sealed class DashboardViewModel : ObservableObject
                 IsToday = date == logicalToday,
                 IsEditable = LogicalDateService.IsEditable(date, rollover),
                 CompletedCount = count,
-                IsSelected = date == SelectedDate
+                IsSelected = date == SelectedDate,
+                CellSize = _currentGridCellSize
             });
+        }
+
+        // Opacidad progresiva: semanas más lejanas (izquierda) muy tenues (0.20) hasta semana actual (1.00)
+        int totalWeeks = GridColumns.Count;
+        for (int i = 0; i < totalWeeks; i++)
+        {
+            double t = totalWeeks <= 1 ? 1.0 : (double)i / (totalWeeks - 1);
+            double weekOpacity = 0.20 + 0.80 * Math.Pow(t, 1.35);
+            foreach (GridCellViewModel cell in GridColumns[i].Days)
+            {
+                cell.WeekOpacity = weekOpacity;
+            }
         }
 
         HashSet<string> completedOnSelected = GetCompletedActivityIdsForDate(SelectedDate);
 
         Column1Categories.Clear();
-        Column2And3Categories.Clear();
+        Column2Categories.Clear();
+        Column3Categories.Clear();
 
         foreach (CategoryItem cat in _snapshot.Categories.Where(c => !c.IsArchived).OrderBy(c => c.Order))
         {
@@ -706,15 +777,22 @@ public sealed class DashboardViewModel : ObservableObject
                 });
             }
 
-            if (cat.Id == "cat_fisica" || cat.Id == "cat_pc")
+            if (cat.Id == "cat_fisica")
             {
-                Column2And3Categories.Add(groupVm);
+                Column2Categories.Add(groupVm);
+            }
+            else if (cat.Id == "cat_pc")
+            {
+                Column3Categories.Add(groupVm);
             }
             else
             {
                 Column1Categories.Add(groupVm);
             }
         }
+
+        OnPropertyChanged(nameof(Column2Visibility));
+        OnPropertyChanged(nameof(Column3Visibility));
 
         ArchivedActivities.Clear();
         foreach (ActivityItem archived in _snapshot.Activities.Where(a => a.IsArchived).OrderBy(a => a.Name))
@@ -723,6 +801,7 @@ public sealed class DashboardViewModel : ObservableObject
         }
 
         RefreshSelectedDaySummary();
+        BentoLayoutInvalidated?.Invoke();
     }
 
     private void NotifyDaySelectorBrushes()

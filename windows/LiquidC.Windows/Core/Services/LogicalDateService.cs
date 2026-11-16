@@ -65,25 +65,29 @@ public static class LogicalDateService
 
     /// <summary>
     /// Calcula la lista exacta de días visibles en la Grilla de Actividad Progresiva.
-    /// - Arranca con un bloque mínimo de 2 semanas (14 días) desde el lunes de la semana de firstUseDate.
-    /// - Se expande progresivamente semana a semana a medida que transcurre el tiempo hasta llegar a 365 días (52-53 semanas).
+    /// - Siempre rellena al menos 12 semanas completas (84 días) terminando en la semana actual,
+    ///   para mostrar las semanas lejanas a la izquierda y la semana actual a la derecha.
+    /// - Si firstUseDate es anterior a 12 semanas, se expande hasta 365 días.
     /// </summary>
     public static IReadOnlyList<DateOnly> GetProgressiveGridDates(DateOnly firstUseDate, DateOnly logicalToday)
     {
+        DateOnly currentMonday = GetStartOfWeekMonday(logicalToday);
+        DateOnly minLookbackMonday = currentMonday.AddDays(-11 * 7); // 12 semanas contando la actual
+
         DateOnly originMonday = GetStartOfWeekMonday(firstUseDate);
-        if (originMonday > logicalToday)
+        if (originMonday > minLookbackMonday)
         {
-            originMonday = GetStartOfWeekMonday(logicalToday);
+            originMonday = minLookbackMonday;
         }
 
-        int elapsedDays = logicalToday.DayNumber - originMonday.DayNumber + 1;
+        DateOnly currentSunday = currentMonday.AddDays(6);
+        int elapsedDays = currentSunday.DayNumber - originMonday.DayNumber + 1;
 
-        // Mínimo 14 días (2 semanas completas), creciendo en múltiplos de 7 días hasta 365 días
-        int weeksNeeded = Math.Max(2, (int)Math.Ceiling(elapsedDays / 7.0));
-        int totalDays = Math.Min(365, weeksNeeded * 7);
+        int weeksNeeded = Math.Max(12, (int)Math.Ceiling(elapsedDays / 7.0));
+        int totalDays = Math.Min(52 * 7, weeksNeeded * 7);
 
-        DateOnly startDate = elapsedDays > 365
-            ? GetStartOfWeekMonday(logicalToday.AddDays(-364))
+        DateOnly startDate = elapsedDays > 364
+            ? currentMonday.AddDays(-51 * 7)
             : originMonday;
 
         var result = new List<DateOnly>(totalDays);

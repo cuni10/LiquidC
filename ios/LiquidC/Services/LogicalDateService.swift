@@ -70,23 +70,28 @@ enum LogicalDateService {
     }
 
     /// Devuelve el rango progresivo de fechas para la grilla estilo GitHub:
-    /// - Arranca con 2 semanas (14 casillas) desde firstUseDate.
-    /// - Se expande semana a semana hasta 365 días.
+    /// - Rellena siempre al menos 12 semanas completas (84 días) terminando en la semana actual,
+    ///   con las semanas lejanas a la izquierda y la actual a la derecha.
+    /// - Si firstUseDate es anterior a 12 semanas, crece semana a semana hasta 52 semanas.
     static func progressiveGridDates(firstUseDateISO: String, rolloverHour: Int = defaultRolloverHour) -> [[Date]] {
         let today = logicalToday(rolloverHour: rolloverHour)
+        let currentMonday = startOfWeekMonday(for: today)
+        let minLookbackMonday = calendar.date(byAdding: .day, value: -11 * 7, to: currentMonday) ?? currentMonday
+
         let firstUse = parseISODate(firstUseDateISO, rolloverHour: rolloverHour)
         var originMonday = startOfWeekMonday(for: firstUse)
-        if originMonday > today {
-            originMonday = startOfWeekMonday(for: today)
+        if originMonday > minLookbackMonday {
+            originMonday = minLookbackMonday
         }
 
-        let elapsedDays = (calendar.dateComponents([.day], from: originMonday, to: today).day ?? 0) + 1
-        let weeksNeeded = max(2, Int(ceil(Double(elapsedDays) / 7.0)))
-        let totalDays = min(365, weeksNeeded * 7)
+        let currentSunday = calendar.date(byAdding: .day, value: 6, to: currentMonday) ?? today
+        let elapsedDays = (calendar.dateComponents([.day], from: originMonday, to: currentSunday).day ?? 0) + 1
+        let weeksNeeded = max(12, Int(ceil(Double(elapsedDays) / 7.0)))
+        let totalDays = min(52 * 7, weeksNeeded * 7)
 
         let startDate: Date
-        if elapsedDays > 365, let yearAgo = calendar.date(byAdding: .day, value: -364, to: today) {
-            startDate = startOfWeekMonday(for: yearAgo)
+        if elapsedDays > 364, let yearMonday = calendar.date(byAdding: .day, value: -51 * 7, to: currentMonday) {
+            startDate = yearMonday
         } else {
             startDate = originMonday
         }

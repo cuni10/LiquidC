@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using LiquidC.Windows.Core.Models;
 using LiquidC.Windows.Core.Services;
 using LiquidC.Windows.ViewModels;
@@ -16,6 +17,16 @@ namespace LiquidC.Windows;
 
 public sealed partial class MainWindow : Window
 {
+    private const int WM_GETMINMAXINFO = 0x0024;
+    private const nuint MinSizeSubclassId = 101;
+    private const double MinWindowDipWidth = 920.0;
+    private const double MinWindowDipHeight = 600.0;
+    private const double DefaultWindowDipWidth = 1240.0;
+    private const double DefaultWindowDipHeight = 780.0;
+
+    private IntPtr _hWnd;
+    private SubclassProc? _subclassDelegate;
+
     public DashboardViewModel ViewModel { get; }
 
     public MainWindow()
@@ -23,6 +34,7 @@ public sealed partial class MainWindow : Window
         this.InitializeComponent();
 
         ViewModel = new DashboardViewModel(DispatcherQueue);
+        ViewModel.BentoLayoutInvalidated += OnBentoLayoutInvalidated;
 
         ConfigureWindowAndBackdrop();
         _ = InitializeViewModelAndWallpaperAsync();
@@ -38,13 +50,75 @@ public sealed partial class MainWindow : Window
             SystemBackdrop = new DesktopAcrylicBackdrop();
         }
 
-        ResizeWindow(width: 1260, height: 800);
+        _hWnd = WindowNative.GetWindowHandle(this);
+        InstallMinMaxWindowSubclass(_hWnd);
+        ApplyInitialDpiAwareWindowSize(_hWnd);
+
+        this.Closed += (_, _) => DetachMinMaxWindowSubclass();
+    }
+
+    private void InstallMinMaxWindowSubclass(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return;
+        _subclassDelegate = WindowSubclassProc;
+        SetWindowSubclass(hWnd, _subclassDelegate, MinSizeSubclassId, 0);
+    }
+
+    private void DetachMinMaxWindowSubclass()
+    {
+        if (_hWnd != IntPtr.Zero && _subclassDelegate is not null)
+        {
+            RemoveWindowSubclass(_hWnd, _subclassDelegate, MinSizeSubclassId);
+            _subclassDelegate = null;
+        }
+    }
+
+    private void ApplyInitialDpiAwareWindowSize(IntPtr hWnd)
+    {
+        WindowId windowId = Win32Interop.GetWindowIdFromWindow(hWnd);
+        AppWindow appWindow = AppWindow.GetFromWindowId(windowId);
+        DisplayArea displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
+
+        uint dpi = GetDpiForWindow(hWnd);
+        double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+
+        int maxWorkW = Math.Max(640, displayArea.WorkArea.Width - (int)Math.Round(32 * scale));
+        int maxWorkH = Math.Max(480, displayArea.WorkArea.Height - (int)Math.Round(32 * scale));
+
+        int initialW = Math.Min((int)Math.Round(DefaultWindowDipWidth * scale), maxWorkW);
+        int initialH = Math.Min((int)Math.Round(DefaultWindowDipHeight * scale), maxWorkH);
+
+        appWindow.Resize(new SizeInt32(initialW, initialH));
+    }
+
+    private IntPtr WindowSubclassProc(
+        IntPtr hWnd,
+        uint uMsg,
+        IntPtr wParam,
+        IntPtr lParam,
+        nuint uIdSubclass,
+        nuint dwRefData)
+    {
+        if (uMsg == WM_GETMINMAXINFO && lParam != IntPtr.Zero)
+        {
+            uint dpi = GetDpiForWindow(hWnd);
+            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+
+            MINMAXINFO info = Marshal.PtrToStructure<MINMAXINFO>(lParam);
+            info.ptMinTrackSize.X = Math.Max(info.ptMinTrackSize.X, (int)Math.Round(MinWindowDipWidth * scale));
+            info.ptMinTrackSize.Y = Math.Max(info.ptMinTrackSize.Y, (int)Math.Round(MinWindowDipHeight * scale));
+            Marshal.StructureToPtr(info, lParam, fDeleteOld: false);
+        }
+
+        return DefSubclassProc(hWnd, uMsg, wParam, lParam);
     }
 
     private async Task InitializeViewModelAndWallpaperAsync()
     {
         await ViewModel.InitializeAsync();
         ApplyLocalWallpaper();
+        ApplyResponsiveBentoLayout(BentoScrollViewer.ViewportWidth);
+        ViewModel.UpdateActivityGridSizing(ActivityGridViewport.ActualWidth);
     }
 
     private void ApplyLocalWallpaper()
@@ -65,26 +139,92 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void ResizeWindow(int width, int height)
+    private void OnBentoLayoutInvalidated()
     {
-        IntPtr hWnd = WindowNative.GetWindowHandle(this);
-        WindowId windowId = Win32Interop.GetWindowIdFromWindow(hWnd);
-        AppWindow appWindow = AppWindow.GetFromWindowId(windowId);
-        appWindow.Resize(new SizeInt32(width, height));
+        ApplyResponsiveBentoLayout(BentoScrollViewer.ViewportWidth);
+        ViewModel.UpdateActivityGridSizing(ActivityGridViewport.ActualWidth);
+    }
 
-        // Tope de tamaño mínimo de ventana para preservar la estética horizontal de 3 columnas
-        appWindow.Changed += (s, args) =>
+    private void OnBentoViewportSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ApplyResponsiveBentoLayout(e.NewSize.Width);
+    }
+
+    private void OnActivityGridViewportSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ViewModel.UpdateActivityGridSizing(e.NewSize.Width);
+    }
+
+    private void ApplyResponsiveBentoLayout(double availableWidth)
+    {
+        if (availableWidth <= 0) return;
+
+        bool hasCol2 = ViewModel.HasColumn2;
+        bool hasCol3 = ViewModel.HasColumn3;
+
+        var activeElements = new List<FrameworkElement> { BentoCol0 };
+        if (hasCol2) activeElements.Add(BentoCol1);
+        if (hasCol3) activeElements.Add(BentoCol2);
+
+        int colCount;
+        if (activeElements.Count == 1)
         {
-            if (args.DidSizeChange)
+            colCount = 1;
+        }
+        else if (activeElements.Count == 2)
+        {
+            colCount = availableWidth >= 520 ? 2 : 1;
+        }
+        else
+        {
+            colCount = availableWidth >= 740 ? 3 : (availableWidth >= 500 ? 2 : 1);
+        }
+
+        if (colCount == 1 && activeElements.Count == 1 && availableWidth > 480)
+        {
+            BentoColDef0.Width = new GridLength(460);
+        }
+        else
+        {
+            BentoColDef0.Width = new GridLength(1, GridUnitType.Star);
+        }
+
+        BentoColDef1.Width = colCount >= 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        BentoColDef2.Width = colCount >= 3 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+
+        if (colCount == 3)
+        {
+            Grid.SetColumn(BentoCol0, 0);
+            Grid.SetRow(BentoCol0, 0);
+
+            Grid.SetColumn(BentoCol1, 1);
+            Grid.SetRow(BentoCol1, 0);
+
+            Grid.SetColumn(BentoCol2, 2);
+            Grid.SetRow(BentoCol2, 0);
+        }
+        else if (colCount == 2)
+        {
+            Grid.SetColumn(activeElements[0], 0);
+            Grid.SetRow(activeElements[0], 0);
+
+            Grid.SetColumn(activeElements[1], 1);
+            Grid.SetRow(activeElements[1], 0);
+
+            if (activeElements.Count == 3)
             {
-                int minW = 1140;
-                int minH = 680;
-                if (s.Size.Width < minW || s.Size.Height < minH)
-                {
-                    s.Resize(new SizeInt32(Math.Max(s.Size.Width, minW), Math.Max(s.Size.Height, minH)));
-                }
+                Grid.SetColumn(activeElements[2], 1);
+                Grid.SetRow(activeElements[2], 1);
             }
-        };
+        }
+        else
+        {
+            for (int i = 0; i < activeElements.Count; i++)
+            {
+                Grid.SetColumn(activeElements[i], 0);
+                Grid.SetRow(activeElements[i], i);
+            }
+        }
     }
 
     private async void OnLoginSubmitClick(object sender, RoutedEventArgs e)
@@ -211,7 +351,7 @@ public sealed partial class MainWindow : Window
                 {
                     await ViewModel.SetActivityArchivedStateAsync(item, isArchived: false);
                     btn.IsEnabled = false;
-                    btn.Content = "✓";
+                    btn.Content = "OK";
                 };
 
                 Grid.SetColumn(txt, 0);
@@ -301,7 +441,7 @@ public sealed partial class MainWindow : Window
             picker.FileTypeFilter.Add(".jpg");
             picker.FileTypeFilter.Add(".jpeg");
             picker.FileTypeFilter.Add(".webp");
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            InitializeWithWindow.Initialize(picker, _hWnd);
 
             var file = await picker.PickSingleFileAsync();
             if (file is null) return;
@@ -376,11 +516,12 @@ public sealed partial class MainWindow : Window
     {
         var pickWallpaperBtn = new Button
         {
-            Content = "Seleccionar imagen..."
+            Content = "Seleccionar wallpaper..."
         };
 
         var dimmingSlider = new Slider
         {
+            Header = "Oscurecimiento de fondo",
             Minimum = 45,
             Maximum = 95,
             Value = ViewModel.DeviceSettings.WallpaperDimming * 100
@@ -393,7 +534,7 @@ public sealed partial class MainWindow : Window
             picker.FileTypeFilter.Add(".jpg");
             picker.FileTypeFilter.Add(".jpeg");
             picker.FileTypeFilter.Add(".webp");
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            InitializeWithWindow.Initialize(picker, _hWnd);
 
             var file = await picker.PickSingleFileAsync();
             if (file is not null)
@@ -403,14 +544,56 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var panel = new StackPanel { Spacing = 12, MinWidth = 340 };
+        dimmingSlider.ValueChanged += (_, args) =>
+        {
+            DimmingOverlay.Opacity = Math.Clamp(args.NewValue / 100.0, 0.45, 0.95);
+        };
+
+        var syncNowBtn = new Button
+        {
+            Content = "Sincronizar ahora"
+        };
+        syncNowBtn.Click += async (_, _) =>
+        {
+            syncNowBtn.IsEnabled = false;
+            await ViewModel.ForceCloudSyncAsync();
+            syncNowBtn.IsEnabled = true;
+        };
+
+        var accountText = new TextBlock
+        {
+            Text = $"{ViewModel.CurrentUserEmailDisplay} · {(ViewModel.IsCloudOnline ? "Online" : "Offline")}",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+        };
+
+        var logoutRequested = false;
+        var logoutBtn = new Button
+        {
+            Content = "Cerrar sesión",
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 239, 68, 68))
+        };
+
+        var panel = new StackPanel { Spacing = 14, MinWidth = 340 };
         panel.Children.Add(pickWallpaperBtn);
         panel.Children.Add(dimmingSlider);
+        panel.Children.Add(new Border
+        {
+            Height = 1,
+            Background = new SolidColorBrush(ColorHelper.FromArgb(255, 35, 38, 47))
+        });
+        panel.Children.Add(accountText);
+        panel.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Children = { syncNowBtn, logoutBtn }
+        });
 
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
-            Title = "Wallpaper",
+            Title = "Ajustes",
             Content = panel,
             PrimaryButtonText = "OK",
             CloseButtonText = "Cancelar",
@@ -418,11 +601,77 @@ public sealed partial class MainWindow : Window
             RequestedTheme = ElementTheme.Dark
         };
 
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        logoutBtn.Click += (_, _) =>
+        {
+            logoutRequested = true;
+            dialog.Hide();
+        };
+
+        ContentDialogResult result = await dialog.ShowAsync();
+        if (logoutRequested)
+        {
+            LoginPasswordBox.Password = string.Empty;
+            await ViewModel.LogoutAndResetAsync();
+            return;
+        }
+
+        if (result == ContentDialogResult.Primary)
         {
             ViewModel.DeviceSettings.WallpaperDimming = dimmingSlider.Value / 100.0;
             ApplyLocalWallpaper();
             await ViewModel.CacheStore.SaveDeviceSettingsAsync(ViewModel.DeviceSettings);
         }
+        else
+        {
+            ApplyLocalWallpaper();
+        }
+    }
+
+    private delegate IntPtr SubclassProc(
+        IntPtr hWnd,
+        uint uMsg,
+        IntPtr wParam,
+        IntPtr lParam,
+        nuint uIdSubclass,
+        nuint dwRefData);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    private static extern bool SetWindowSubclass(
+        IntPtr hWnd,
+        SubclassProc pfnSubclass,
+        nuint uIdSubclass,
+        nuint dwRefData);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    private static extern bool RemoveWindowSubclass(
+        IntPtr hWnd,
+        SubclassProc pfnSubclass,
+        nuint uIdSubclass);
+
+    [DllImport("comctl32.dll")]
+    private static extern IntPtr DefSubclassProc(
+        IntPtr hWnd,
+        uint uMsg,
+        IntPtr wParam,
+        IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hWnd);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MINMAXINFO
+    {
+        public POINT ptReserved;
+        public POINT ptMaxSize;
+        public POINT ptMaxPosition;
+        public POINT ptMinTrackSize;
+        public POINT ptMaxTrackSize;
     }
 }

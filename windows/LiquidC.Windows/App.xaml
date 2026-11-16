@@ -31,7 +31,7 @@
             <SolidColorBrush x:Key="OutlineVariantBrush" Color="{StaticResource OutlineVariantColor}" />
             <SolidColorBrush x:Key="NeonLimeBrush" Color="{StaticResource NeonLimeColor}" />
 
-            <!-- Acrílico y Superficies Liquid Glass con Bordes Sólidos Anti-Aliased (Sin puntitos) -->
+            <!-- Acrílico y Superficies Liquid Glass -->
             <AcrylicBrush x:Key="LiquidGlassHeaderAcrylicBrush"
                           TintColor="#FF14161C"
                           TintOpacity="0.58"
@@ -39,11 +39,190 @@
                           FallbackColor="#FF16181E" />
 
             <SolidColorBrush x:Key="LiquidGlassButtonBrush" Color="#14FFFFFF" />
-            <SolidColorBrush x:Key="LiquidGlassSpecularBorderBrush" Color="#26FFFFFF" />
-
-            <!-- .liquid-glass-primary con borde sólido suave -->
+            <SolidColorBrush x:Key="LiquidGlassSpecularBorderBrush" Color="#2EFFFFFF" />
             <SolidColorBrush x:Key="LiquidGlassPrimaryBrush" Color="#29B8F500" />
-            <SolidColorBrush x:Key="LiquidGlassPrimaryBorderBrush" Color="#66B8F500" />
+            <SolidColorBrush x:Key="LiquidGlassPrimaryBorderBrush" Color="#70B8F500" />
+
+            <!-- Botón circular vectorial puro (Ellipse anti-aliased sin artefactos NineGrid de Border) -->
+            <Style x:Key="LiquidCircleButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="UseLayoutRounding" Value="False" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="Root" UseLayoutRounding="False">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="HoverFill.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="HoverFill.Opacity" Value="0.4" />
+                                                <Setter Target="Root.Opacity" Value="0.80" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.45" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Ellipse Fill="{TemplateBinding Background}" />
+                                <Ellipse x:Name="HoverFill" Fill="#14FFFFFF" Opacity="0" />
+                                <Ellipse Stroke="{TemplateBinding BorderBrush}"
+                                         StrokeThickness="1.15"
+                                         Margin="0.6"
+                                         IsHitTestVisible="False" />
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  Margin="{TemplateBinding Padding}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Segmento redondeado para cápsula Hoy / Ayer sin borde predeterminado de WinUI -->
+            <Style x:Key="LiquidPillSegmentButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="UseLayoutRounding" Value="False" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="Root" UseLayoutRounding="False">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="HoverFill.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.80" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border CornerRadius="16" Background="{TemplateBinding Background}" />
+                                <Border x:Name="HoverFill" CornerRadius="16" Background="#0EFFFFFF" Opacity="0" />
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  Margin="{TemplateBinding Padding}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Botón plano transparente (títulos y filas clicables) sin caja gris de hover -->
+            <Style x:Key="TransparentFlatButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="UseLayoutRounding" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="Root" Background="Transparent" UseLayoutRounding="False">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.90" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.72" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.58" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  Margin="{TemplateBinding Padding}" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Casilla de la Grilla de Actividad con Rectangle vectorial puro -->
+            <Style x:Key="GridCellButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="UseLayoutRounding" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="Root" UseLayoutRounding="False">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="HoverRect.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Root.Opacity" Value="0.75" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Rectangle RadiusX="5"
+                                           RadiusY="5"
+                                           Fill="{TemplateBinding Background}" />
+                                <Rectangle x:Name="HoverRect"
+                                           RadiusX="5"
+                                           RadiusY="5"
+                                           Fill="#18FFFFFF"
+                                           Opacity="0" />
+                                <Rectangle RadiusX="5"
+                                           RadiusY="5"
+                                           Stroke="{TemplateBinding BorderBrush}"
+                                           StrokeThickness="1.15"
+                                           Margin="0.5"
+                                           Fill="Transparent"
+                                           IsHitTestVisible="False" />
+                                <ContentPresenter HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

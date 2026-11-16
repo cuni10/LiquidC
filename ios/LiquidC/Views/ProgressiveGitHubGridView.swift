@@ -2,8 +2,11 @@ import SwiftUI
 
 /// Activity Grid:
 /// - Cabecera con solo el icono + título del panel ("ACTIVIDAD") a la izquierda,
-///   y el punto verde o rojo según estado de sincronización a la derecha (sin botones de actualizar).
-/// - Cada casilla de la grilla muestra el día de la semana (L, M, X, J, V, S, D).
+///   y el punto verde o rojo según estado de sincronización a la derecha.
+/// - Rellena con recuadros (mínimo 12 semanas), con opacidad progresiva:
+///   semanas más lejanas apenas visibles (~0.20) hacia la izquierda,
+///   subiendo progresivamente hasta 1.0 en la semana actual a la derecha.
+/// - Cada casilla muestra la inicial del día de la semana (L, M, X, J, V, S, D).
 struct ProgressiveGitHubGridView: View {
     @ObservedObject var store: FirestoreManager
     let onInspectReadOnlyDay: (Date) -> Void
@@ -16,6 +19,8 @@ struct ProgressiveGitHubGridView: View {
     }
 
     var body: some View {
+        let cols = weekColumns
+
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 HStack(spacing: 8) {
@@ -33,17 +38,35 @@ struct ProgressiveGitHubGridView: View {
                     .frame(width: 9, height: 9)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(Array(weekColumns.enumerated()), id: \.offset) { _, week in
-                        VStack(spacing: 5) {
+            if cols.count <= 12 {
+                // Rellena todo el ancho disponible con 12 columnas proporcionales (1:1)
+                HStack(spacing: 4) {
+                    ForEach(Array(cols.enumerated()), id: \.offset) { colIndex, week in
+                        let colOpacity = weekOpacity(for: colIndex, total: cols.count)
+                        VStack(spacing: 4) {
                             ForEach(week, id: \.self) { date in
-                                gridCell(for: date)
+                                gridCell(for: date, columnOpacity: colOpacity, fillWidth: true)
                             }
                         }
+                        .frame(maxWidth: .infinity)
                     }
                 }
                 .padding(.vertical, 2)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(Array(cols.enumerated()), id: \.offset) { colIndex, week in
+                            let colOpacity = weekOpacity(for: colIndex, total: cols.count)
+                            VStack(spacing: 4) {
+                                ForEach(week, id: \.self) { date in
+                                    gridCell(for: date, columnOpacity: colOpacity, fillWidth: false)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .defaultScrollAnchor(.trailing)
             }
         }
         .padding(16)
@@ -54,12 +77,20 @@ struct ProgressiveGitHubGridView: View {
         )
     }
 
+    private func weekOpacity(for colIndex: Int, total: Int) -> Double {
+        guard total > 1 else { return 1.0 }
+        let t = Double(colIndex) / Double(total - 1)
+        return 0.20 + 0.80 * pow(t, 1.35)
+    }
+
     @ViewBuilder
-    private func gridCell(for date: Date) -> some View {
+    private func gridCell(for date: Date, columnOpacity: Double, fillWidth: Bool) -> some View {
         let today = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
         let isFuture = date > today
+        let isToday = Calendar.current.isDate(date, inSameDayAs: today)
         let isSelected = Calendar.current.isDate(date, inSameDayAs: store.selectedDate)
         let count = isFuture ? 0 : store.completedCount(on: date)
+        let effectiveOpacity = isSelected ? max(columnOpacity, 0.92) : columnOpacity
 
         Button {
             guard !isFuture else { return }
@@ -74,12 +105,11 @@ struct ProgressiveGitHubGridView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(neonCellColor(for: count, isFuture: isFuture))
-                    .frame(width: 22, height: 22)
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .stroke(
-                                isSelected ? Color.neonLime : Color.clear,
-                                lineWidth: isSelected ? 1.5 : 0
+                                borderColor(isSelected: isSelected, isToday: isToday, isFuture: isFuture),
+                                lineWidth: isSelected ? 1.5 : 0.8
                             )
                     )
 
@@ -87,9 +117,24 @@ struct ProgressiveGitHubGridView: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(letterColor(for: count, isFuture: isFuture))
             }
+            .modifier(SquareCellFrameModifier(fillWidth: fillWidth))
+            .opacity(effectiveOpacity)
         }
         .buttonStyle(.plain)
         .disabled(isFuture)
+    }
+
+    private func borderColor(isSelected: Bool, isToday: Bool, isFuture: Bool) -> Color {
+        if isSelected {
+            return Color.neonLime
+        }
+        if isToday {
+            return Color.neonLime.opacity(0.55)
+        }
+        if isFuture {
+            return Color.clear
+        }
+        return Color.white.opacity(0.06)
     }
 
     private func dayOfWeekLetter(for date: Date) -> String {
@@ -116,24 +161,39 @@ struct ProgressiveGitHubGridView: View {
         if count == 1 {
             return Color.onSurface.opacity(0.92)
         }
-        return Color.onSurfaceVariant.opacity(0.55)
+        return Color.onSurfaceVariant.opacity(0.62)
     }
 
     private func neonCellColor(for count: Int, isFuture: Bool) -> Color {
         if isFuture {
-            return Color.surfaceContainerHigh.opacity(0.45)
+            return Color.surfaceContainerHigh.opacity(0.42)
         }
         switch count {
         case ...0:
-            return Color.surfaceContainerHigh
+            return Color(red: 44.0 / 255.0, green: 48.0 / 255.0, blue: 61.0 / 255.0) // #2C303D
         case 1:
-            return Color.neonLime.opacity(0.30)
+            return Color.neonLime.opacity(0.35)
         case 2:
-            return Color.neonLime.opacity(0.55)
+            return Color.neonLime.opacity(0.58)
         case 3:
             return Color.neonLime.opacity(0.80)
         default:
             return Color.neonLime
+        }
+    }
+}
+
+private struct SquareCellFrameModifier: ViewModifier {
+    let fillWidth: Bool
+
+    func body(content: Content) -> some View {
+        if fillWidth {
+            content
+                .frame(maxWidth: .infinity)
+                .aspectRatio(1, contentMode: .fit)
+        } else {
+            content
+                .frame(width: 22, height: 22)
         }
     }
 }
