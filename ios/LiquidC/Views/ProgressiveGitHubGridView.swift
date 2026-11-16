@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Activity Grid:
+/// - Cabecera con solo el icono + título del panel ("ACTIVIDAD") a la izquierda,
+///   y el punto verde o rojo según estado de sincronización a la derecha (sin botones de actualizar).
+/// - Cada casilla de la grilla muestra el día de la semana (L, M, X, J, V, S, D).
 struct ProgressiveGitHubGridView: View {
     @ObservedObject var store: FirestoreManager
     let onInspectReadOnlyDay: (Date) -> Void
@@ -12,42 +16,21 @@ struct ProgressiveGitHubGridView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
                 HStack(spacing: 8) {
-                    Circle()
-                        .fill(store.isOnline ? Color.neonLime : Color.orange)
-                        .frame(width: 8, height: 8)
-                    Text(store.syncStatusText)
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    SolarIcon(kind: .chartSquare, size: 16, color: .onSurfaceVariant)
+                    Text("ACTIVIDAD")
+                        .font(.system(size: 12, weight: .bold))
+                        .tracking(0.8)
                         .foregroundStyle(Color.onSurfaceVariant)
                 }
 
                 Spacer()
 
-                HStack(spacing: 6) {
-                    if store.activeCategoryFilterId != nil {
-                        Button {
-                            withAnimation(.snappy) {
-                                store.toggleCategoryFilter(nil)
-                            }
-                        } label: {
-                            SolarIcon(kind: .closeCircle, size: 15, color: .neonLime)
-                                .frame(width: 32, height: 32)
-                                .background(Color.white.opacity(0.06), in: Circle())
-                                .overlay(Circle().stroke(Color.outlineVariantStroke, lineWidth: 1))
-                        }
-                    }
-
-                    Button {
-                        store.forceSyncNow()
-                    } label: {
-                        SolarIcon(kind: .refresh, size: 15, color: .onSurfaceVariant)
-                            .frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.06), in: Circle())
-                            .overlay(Circle().stroke(Color.outlineVariantStroke, lineWidth: 1))
-                    }
-                }
+                Circle()
+                    .fill(store.isOnline ? Color.neonLime : Color.red)
+                    .frame(width: 9, height: 9)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -88,19 +71,52 @@ struct ProgressiveGitHubGridView: View {
                 onInspectReadOnlyDay(date)
             }
         } label: {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(neonCellColor(for: count, isFuture: isFuture))
-                .frame(width: 16, height: 16)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .stroke(
-                            isSelected ? Color.neonLime : Color.clear,
-                            lineWidth: isSelected ? 1.5 : 0
-                        )
-                )
+            ZStack {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(neonCellColor(for: count, isFuture: isFuture))
+                    .frame(width: 22, height: 22)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(
+                                isSelected ? Color.neonLime : Color.clear,
+                                lineWidth: isSelected ? 1.5 : 0
+                            )
+                    )
+
+                Text(dayOfWeekLetter(for: date))
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(letterColor(for: count, isFuture: isFuture))
+            }
         }
         .buttonStyle(.plain)
         .disabled(isFuture)
+    }
+
+    private func dayOfWeekLetter(for date: Date) -> String {
+        let weekday = Calendar.current.component(.weekday, from: date)
+        switch weekday {
+        case 2: return "L"
+        case 3: return "M"
+        case 4: return "X"
+        case 5: return "J"
+        case 6: return "V"
+        case 7: return "S"
+        case 1: return "D"
+        default: return ""
+        }
+    }
+
+    private func letterColor(for count: Int, isFuture: Bool) -> Color {
+        if isFuture {
+            return Color.onSurfaceVariant.opacity(0.28)
+        }
+        if count >= 2 {
+            return Color.liquidBlack.opacity(0.92)
+        }
+        if count == 1 {
+            return Color.onSurface.opacity(0.92)
+        }
+        return Color.onSurfaceVariant.opacity(0.55)
     }
 
     private func neonCellColor(for count: Int, isFuture: Bool) -> Color {

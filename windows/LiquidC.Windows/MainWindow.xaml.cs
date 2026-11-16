@@ -71,6 +71,20 @@ public sealed partial class MainWindow : Window
         WindowId windowId = Win32Interop.GetWindowIdFromWindow(hWnd);
         AppWindow appWindow = AppWindow.GetFromWindowId(windowId);
         appWindow.Resize(new SizeInt32(width, height));
+
+        // Tope de tamaño mínimo de ventana para preservar la estética horizontal de 3 columnas
+        appWindow.Changed += (s, args) =>
+        {
+            if (args.DidSizeChange)
+            {
+                int minW = 1140;
+                int minH = 680;
+                if (s.Size.Width < minW || s.Size.Height < minH)
+                {
+                    s.Resize(new SizeInt32(Math.Max(s.Size.Width, minW), Math.Max(s.Size.Height, minH)));
+                }
+            }
+        };
     }
 
     private async void OnLoginSubmitClick(object sender, RoutedEventArgs e)

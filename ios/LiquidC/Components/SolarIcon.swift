@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Iconos vectoriales minimalistas basados en Solar Icons (https://solar-icons.dev/)
 enum SolarIconKind: Sendable {
     case calendar
     case widget
@@ -17,6 +16,8 @@ enum SolarIconKind: Sendable {
     case closeCircle
     case mail
     case lock
+    case settings
+    case chartSquare
 
     static func forCategory(_ id: String) -> SolarIconKind {
         switch id {
@@ -159,6 +160,30 @@ struct SolarIcon: View {
                 path.addLine(to: CGPoint(x: 16.5 * scale, y: 10 * scale))
                 path.move(to: CGPoint(x: 12 * scale, y: 14 * scale))
                 path.addLine(to: CGPoint(x: 12 * scale, y: 17 * scale))
+
+            case .settings:
+                // Engranaje Solar (settings-linear): círculo central + 8 dientes radiales redondeados
+                path.addEllipse(in: CGRect(x: 9 * scale, y: 9 * scale, width: 6 * scale, height: 6 * scale))
+                path.addEllipse(in: CGRect(x: 4.5 * scale, y: 4.5 * scale, width: 15 * scale, height: 15 * scale))
+                for angle in stride(from: 0.0, to: 360.0, by: 45.0) {
+                    let rad = angle * .pi / 180.0
+                    let x1 = 12.0 + cos(rad) * 7.5
+                    let y1 = 12.0 + sin(rad) * 7.5
+                    let x2 = 12.0 + cos(rad) * 9.8
+                    let y2 = 12.0 + sin(rad) * 9.8
+                    path.move(to: CGPoint(x: x1 * scale, y: y1 * scale))
+                    path.addLine(to: CGPoint(x: x2 * scale, y: y2 * scale))
+                }
+
+            case .chartSquare:
+                // Solar chart-square-linear
+                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 2.5 * scale, width: 19 * scale, height: 19 * scale), cornerSize: CGSize(width: 5 * scale, height: 5 * scale))
+                path.move(to: CGPoint(x: 7.5 * scale, y: 17.5 * scale))
+                path.addLine(to: CGPoint(x: 7.5 * scale, y: 9.5 * scale))
+                path.move(to: CGPoint(x: 12 * scale, y: 17.5 * scale))
+                path.addLine(to: CGPoint(x: 12 * scale, y: 6.5 * scale))
+                path.move(to: CGPoint(x: 16.5 * scale, y: 17.5 * scale))
+                path.addLine(to: CGPoint(x: 16.5 * scale, y: 13 * scale))
             }
 
             context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))

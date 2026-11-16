@@ -13,7 +13,7 @@
             <!-- Tokens de Diseño PulseHabits + Liquid Glass -->
             <Color x:Key="SurfaceColor">#FF0D0E12</Color>
             <Color x:Key="SurfaceContainerLowColor">#FF121318</Color>
-            <Color x:Key="SurfaceContainerColor">#E816181E</Color>
+            <Color x:Key="SurfaceContainerColor">#EB16181E</Color>
             <Color x:Key="SurfaceContainerHighColor">#FF1E2129</Color>
             <Color x:Key="OnSurfaceColor">#FFF2F4F7</Color>
             <Color x:Key="OnSurfaceVariantColor">#FF9499A6</Color>
@@ -31,33 +31,19 @@
             <SolidColorBrush x:Key="OutlineVariantBrush" Color="{StaticResource OutlineVariantColor}" />
             <SolidColorBrush x:Key="NeonLimeBrush" Color="{StaticResource NeonLimeColor}" />
 
-            <!-- .liquid-glass: Gradiente translúcido vertical con Acrílico In-App y borde especular -->
+            <!-- Acrílico y Superficies Liquid Glass con Bordes Sólidos Anti-Aliased (Sin puntitos) -->
             <AcrylicBrush x:Key="LiquidGlassHeaderAcrylicBrush"
-                          TintColor="#FF121318"
-                          TintOpacity="0.52"
-                          TintLuminosityOpacity="0.84"
+                          TintColor="#FF14161C"
+                          TintOpacity="0.58"
+                          TintLuminosityOpacity="0.86"
                           FallbackColor="#FF16181E" />
 
-            <LinearGradientBrush x:Key="LiquidGlassButtonBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#1AFFFFFF" Offset="0.0" />
-                <GradientStop Color="#08FFFFFF" Offset="1.0" />
-            </LinearGradientBrush>
+            <SolidColorBrush x:Key="LiquidGlassButtonBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="LiquidGlassSpecularBorderBrush" Color="#26FFFFFF" />
 
-            <LinearGradientBrush x:Key="LiquidGlassSpecularBorderBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#38FFFFFF" Offset="0.0" />
-                <GradientStop Color="#FF23262F" Offset="1.0" />
-            </LinearGradientBrush>
-
-            <!-- .liquid-glass-primary: Gradiente translúcido verde-lima con borde especular primario -->
-            <LinearGradientBrush x:Key="LiquidGlassPrimaryBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#3DB8F500" Offset="0.0" />
-                <GradientStop Color="#1AB8F500" Offset="1.0" />
-            </LinearGradientBrush>
-
-            <LinearGradientBrush x:Key="LiquidGlassPrimaryBorderBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#7AB8F500" Offset="0.0" />
-                <GradientStop Color="#40B8F500" Offset="1.0" />
-            </LinearGradientBrush>
+            <!-- .liquid-glass-primary con borde sólido suave -->
+            <SolidColorBrush x:Key="LiquidGlassPrimaryBrush" Color="#29B8F500" />
+            <SolidColorBrush x:Key="LiquidGlassPrimaryBorderBrush" Color="#66B8F500" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

@@ -16,17 +16,12 @@ struct LiquidGlassTopBar: View {
     var body: some View {
         GlassEffectContainer(spacing: 14) {
             HStack(spacing: 10) {
+                // Exclusivo iPhone: Únicamente el icono de engranaje (ajustes) y nada más
                 Button(action: onOpenSettings) {
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(store.isOnline ? Color.neonLime : Color.orange)
-                            .frame(width: 8, height: 8)
-                        SolarIcon(kind: .gallery, size: 16, color: .onSurfaceVariant)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 40)
+                    SolarIcon(kind: .settings, size: 18, color: .onSurfaceVariant, lineWidth: 1.8)
+                        .frame(width: 40, height: 40)
                 }
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.regular.interactive(), in: .circle)
 
                 Spacer(minLength: 4)
 
