@@ -101,6 +101,8 @@ public sealed partial class MainWindow : Window
     {
         if (uMsg == WM_GETMINMAXINFO && lParam != IntPtr.Zero)
         {
+            IntPtr result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+
             uint dpi = GetDpiForWindow(hWnd);
             double scale = dpi > 0 ? dpi / 96.0 : 1.0;
 
@@ -108,6 +110,8 @@ public sealed partial class MainWindow : Window
             info.ptMinTrackSize.X = Math.Max(info.ptMinTrackSize.X, (int)Math.Round(MinWindowDipWidth * scale));
             info.ptMinTrackSize.Y = Math.Max(info.ptMinTrackSize.Y, (int)Math.Round(MinWindowDipHeight * scale));
             Marshal.StructureToPtr(info, lParam, fDeleteOld: false);
+
+            return result;
         }
 
         return DefSubclassProc(hWnd, uMsg, wParam, lParam);
