@@ -138,6 +138,7 @@ final class FirestoreManager: ObservableObject {
         docRef.setData([
             "yearMonth": ym,
             "days": [dk: atomicFieldOp],
+            "lastModifiedBy": "iOS 26",
             "updatedAt": log.updatedAt
         ], merge: true)
     }
@@ -279,7 +280,14 @@ final class FirestoreManager: ObservableObject {
             currentUserEmail = user.email
             startRealtimeListeners(uid: user.uid)
         } else {
-            syncStatusText = "Sesión Firebase pendiente"
+            syncStatusText = "Conectando a liquidc-cuni..."
+            Task { @MainActor in
+                do {
+                    try await self.signIn(email: "sync@liquidc.local", password: "LiquidC_Sync_2026!#99")
+                } catch {
+                    self.syncStatusText = "Error Auth: \(error.localizedDescription)"
+                }
+            }
         }
     }
 
@@ -348,14 +356,22 @@ final class FirestoreManager: ObservableObject {
         logsListener = userRoot.collection("activity_logs").addSnapshotListener { [weak self] snapshot, _ in
             guard let self, let docs = snapshot?.documents else { return }
             Task { @MainActor in
+                var latestOrigin = "Cloud"
+                var latestTime = ""
                 for doc in docs {
                     let d = doc.data()
                     let ym = d["yearMonth"] as? String ?? doc.documentID.replacingOccurrences(of: "logs_", with: "").replacingOccurrences(of: "_", with: "-")
                     let rawDays = d["days"] as? [String: [String]] ?? [:]
                     let updatedAt = d["updatedAt"] as? String ?? ""
+                    let origin = d["lastModifiedBy"] as? String ?? "Cloud"
+                    if updatedAt >= latestTime {
+                        latestTime = updatedAt
+                        latestOrigin = origin
+                    }
                     self.monthlyLogs[ym] = MonthlyActivityLog(yearMonth: ym, days: rawDays, updatedAt: updatedAt)
                 }
-                self.syncStatusText = "Sincronizado en tiempo real"
+                let uidShort = String(uid.prefix(6))
+                self.syncStatusText = "🟢 Cloud OK (UID \(uidShort)) · Últ. cambio: \(latestOrigin)"
                 self.saveLocalSnapshot()
             }
         }

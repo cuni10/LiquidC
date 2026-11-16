@@ -1,4 +1,5 @@
 using LiquidC.Windows.Core.Models;
+using LiquidC.Windows.Core.Services;
 using LiquidC.Windows.ViewModels;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -29,29 +30,22 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureWindowAndBackdrop()
     {
-        // 1. Extender el contenido hacia la barra de título nativa de Windows 11
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBarDragRegion);
 
-        // 2. Activar DesktopAcrylicBackdrop real de Windows 11 si está soportado
         if (DesktopAcrylicController.IsSupported())
         {
             SystemBackdrop = new DesktopAcrylicBackdrop();
         }
 
-        // 3. Tamaño inicial de escritorio
-        ResizeWindow(width: 960, height: 840);
+        // Proporción horizontal widescreen estilo Obsidian en Windows 11
+        ResizeWindow(width: 1280, height: 780);
     }
 
     private async Task InitializeViewModelAndWallpaperAsync()
     {
         await ViewModel.InitializeAsync();
         ApplyLocalWallpaper();
-
-        if (ViewModel.DeviceSettings.IsCompactMode)
-        {
-            ResizeWindow(width: 430, height: 780);
-        }
     }
 
     private void ApplyLocalWallpaper()
@@ -97,6 +91,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async void OnForceSyncClick(object sender, RoutedEventArgs e)
+        => await ViewModel.ForceCloudSyncAsync();
+
+    private void OnOpenReadOnlyMarkdownClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ActivityItem activity })
+        {
+            ViewModel.OpenReadOnlyInspector(activity);
+        }
+    }
+
+    private void OnCloseInspectorClick(object sender, RoutedEventArgs e)
+        => ViewModel.CloseReadOnlyInspector();
+
     private async void OnGridCellClick(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: GridCellViewModel cell } || cell.IsFuture)
@@ -106,7 +114,6 @@ public sealed partial class MainWindow : Window
 
         ViewModel.SelectGridDate(cell.Date);
 
-        // Si el usuario toca un día anterior a Ayer, mostrar resumen en modo solo lectura
         if (!cell.IsEditable)
         {
             string summary = ViewModel.SelectedDayReadOnlySummary.Count == 0
@@ -138,83 +145,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void OnToggleCompactModeClick(object sender, RoutedEventArgs e)
-    {
-        ViewModel.DeviceSettings.IsCompactMode = !ViewModel.DeviceSettings.IsCompactMode;
-        if (ViewModel.DeviceSettings.IsCompactMode)
-        {
-            ResizeWindow(width: 430, height: 780);
-        }
-        else
-        {
-            ResizeWindow(width: 960, height: 840);
-        }
-
-        await ViewModel.CacheStore.SaveDeviceSettingsAsync(ViewModel.DeviceSettings);
-    }
-
-    /// <summary>
-    /// Abre la vista 100% de SOLO LECTURA para visualizar el contenido Markdown y los adjuntos en Storage,
-    /// impidiendo ediciones accidentales durante el entrenamiento o estudio.
-    /// </summary>
-    private async void OnOpenReadOnlyMarkdownClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: ActivityItem activity })
-        {
-            return;
-        }
-
-        var panel = new StackPanel { Spacing = 14, MaxWidth = 620 };
-
-        var mdViewer = new ScrollViewer
-        {
-            MaxHeight = 420,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new TextBlock
-            {
-                Text = string.IsNullOrWhiteSpace(activity.MarkdownContent)
-                    ? "(Sin notas en Markdown)"
-                    : activity.MarkdownContent,
-                IsTextSelectionEnabled = true,
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 14,
-                LineHeight = 22
-            }
-        };
-        panel.Children.Add(mdViewer);
-
-        if (activity.Attachments.Count > 0)
-        {
-            panel.Children.Add(new TextBlock
-            {
-                Text = "Archivos Adjuntos (Firebase Storage):",
-                FontSize = 12,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
-            });
-
-            foreach (AttachmentItem att in activity.Attachments)
-            {
-                var linkBtn = new HyperlinkButton
-                {
-                    Content = $"📎 {att.Name} ({att.Type.ToUpperInvariant()})",
-                    NavigateUri = Uri.TryCreate(att.Url, UriKind.Absolute, out var uri) ? uri : null
-                };
-                panel.Children.Add(linkBtn);
-            }
-        }
-
-        var dialog = new ContentDialog
-        {
-            XamlRoot = RootGrid.XamlRoot,
-            Title = $"{activity.Name} · Solo Lectura",
-            Content = panel,
-            CloseButtonText = "Cerrar",
-            RequestedTheme = ElementTheme.Dark
-        };
-
-        await dialog.ShowAsync();
-    }
-
     private async void OnNewActivityClick(object sender, RoutedEventArgs e)
         => await ShowActivityEditorDialogAsync(existing: null);
 
@@ -226,12 +156,51 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void OnRestoreArchivedActivityClick(object sender, RoutedEventArgs e)
+    private async void OnShowArchivedDialogClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: ActivityItem archived })
+        var panel = new StackPanel { Spacing = 8, MinWidth = 420 };
+        if (ViewModel.ArchivedActivities.Count == 0)
         {
-            await ViewModel.SetActivityArchivedStateAsync(archived, isArchived: false);
+            panel.Children.Add(new TextBlock
+            {
+                Text = "No hay actividades archivadas en este momento.",
+                Foreground = new SolidColorBrush(Colors.Gray)
+            });
         }
+        else
+        {
+            foreach (ActivityItem item in ViewModel.ArchivedActivities.ToList())
+            {
+                var row = new Grid { Padding = new Thickness(8, 6, 8, 6) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var txt = new TextBlock { Text = item.Name, VerticalAlignment = VerticalAlignment.Center };
+                var btn = new Button { Content = "Reactivar", CornerRadius = new CornerRadius(6) };
+                btn.Click += async (_, _) =>
+                {
+                    await ViewModel.SetActivityArchivedStateAsync(item, isArchived: false);
+                    btn.IsEnabled = false;
+                    btn.Content = "Reactivada";
+                };
+
+                Grid.SetColumn(txt, 0);
+                Grid.SetColumn(btn, 1);
+                row.Children.Add(txt);
+                row.Children.Add(btn);
+                panel.Children.Add(row);
+            }
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = "Actividades Archivadas (Historial intacto)",
+            Content = panel,
+            CloseButtonText = "Cerrar",
+            RequestedTheme = ElementTheme.Dark
+        };
+        await dialog.ShowAsync();
     }
 
     private async Task ShowActivityEditorDialogAsync(ActivityItem? existing)
@@ -312,13 +281,13 @@ public sealed partial class MainWindow : Window
             string? token = await ViewModel.AuthService.GetValidIdTokenAsync(ViewModel.DeviceSettings, ViewModel.CacheStore);
             if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(ViewModel.AuthService.CurrentUid))
             {
-                attachmentsStatus.Text = "Iniciá sesión en Firebase primero desde 'Fondo / Cloud'.";
+                attachmentsStatus.Text = "Reconectando a Firebase Auth...";
                 return;
             }
 
             attachmentsStatus.Text = "Subiendo archivo a Storage...";
             var (uploaded, error) = await ViewModel.StorageService.UploadAttachmentAsync(
-                ViewModel.DeviceSettings.FirebaseStorageBucket,
+                FirebaseAuthRestService.DefaultStorageBucket,
                 ViewModel.AuthService.CurrentUid,
                 token,
                 existing?.Id ?? "draft",
@@ -377,41 +346,9 @@ public sealed partial class MainWindow : Window
 
     private async void OnOpenSettingsDialogClick(object sender, RoutedEventArgs e)
     {
-        var projectIdBox = new TextBox
-        {
-            Header = "Firebase Project ID",
-            PlaceholderText = "ej. liquidc-personal-2026",
-            Text = ViewModel.DeviceSettings.FirebaseProjectId
-        };
-
-        var apiKeyBox = new TextBox
-        {
-            Header = "Firebase Web API Key",
-            PlaceholderText = "AIzaSy...",
-            Text = ViewModel.DeviceSettings.FirebaseApiKey
-        };
-
-        var bucketBox = new TextBox
-        {
-            Header = "Firebase Storage Bucket",
-            PlaceholderText = "ej. liquidc-personal-2026.firebasestorage.app",
-            Text = ViewModel.DeviceSettings.FirebaseStorageBucket
-        };
-
-        var emailBox = new TextBox
-        {
-            Header = "Email personal (Firebase Auth)",
-            Text = ViewModel.DeviceSettings.UserEmail
-        };
-
-        var passwordBox = new PasswordBox
-        {
-            Header = "Contraseña (solo necesaria para iniciar sesión por primera vez)"
-        };
-
         var pickWallpaperBtn = new Button
         {
-            Content = "Elegir Wallpaper Horizontal Local (PC - 0 ms)..."
+            Content = "Elegir Wallpaper Horizontal Local (PC · 0 ms)..."
         };
 
         var wallpaperLabel = new TextBlock
@@ -421,6 +358,14 @@ public sealed partial class MainWindow : Window
                 : ViewModel.DeviceSettings.LocalWallpaperPath,
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap
+        };
+
+        var dimmingSlider = new Slider
+        {
+            Header = "Oscurecimiento del Fondo (Dimming)",
+            Minimum = 45,
+            Maximum = 95,
+            Value = ViewModel.DeviceSettings.WallpaperDimming * 100
         };
 
         pickWallpaperBtn.Click += async (_, _) =>
@@ -441,21 +386,25 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var panel = new StackPanel { Spacing = 10, MinWidth = 440 };
+        var syncInfo = new TextBlock
+        {
+            Text = $"Estado Cloud: {ViewModel.SyncStatusText}\nDetalle: {ViewModel.SyncDetailText}",
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        var panel = new StackPanel { Spacing = 12, MinWidth = 420 };
         panel.Children.Add(pickWallpaperBtn);
         panel.Children.Add(wallpaperLabel);
-        panel.Children.Add(projectIdBox);
-        panel.Children.Add(apiKeyBox);
-        panel.Children.Add(bucketBox);
-        panel.Children.Add(emailBox);
-        panel.Children.Add(passwordBox);
+        panel.Children.Add(dimmingSlider);
+        panel.Children.Add(syncInfo);
 
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
-            Title = "Wallpaper Local & Sincronización Firebase",
+            Title = "Fondo Wallpaper & Estado de Sincronización",
             Content = panel,
-            PrimaryButtonText = "Guardar y Sincronizar",
+            PrimaryButtonText = "Guardar",
             CloseButtonText = "Cerrar",
             DefaultButton = ContentDialogButton.Primary,
             RequestedTheme = ElementTheme.Dark
@@ -463,24 +412,10 @@ public sealed partial class MainWindow : Window
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            ViewModel.DeviceSettings.FirebaseProjectId = projectIdBox.Text.Trim();
-            ViewModel.DeviceSettings.FirebaseApiKey = apiKeyBox.Text.Trim();
-            ViewModel.DeviceSettings.FirebaseStorageBucket = string.IsNullOrWhiteSpace(bucketBox.Text)
-                ? $"{projectIdBox.Text.Trim()}.firebasestorage.app"
-                : bucketBox.Text.Trim();
-
-            if (!string.IsNullOrWhiteSpace(emailBox.Text) && !string.IsNullOrWhiteSpace(passwordBox.Password))
-            {
-                await ViewModel.AuthService.SignInWithEmailPasswordAsync(
-                    ViewModel.DeviceSettings.FirebaseApiKey,
-                    emailBox.Text.Trim(),
-                    passwordBox.Password,
-                    ViewModel.DeviceSettings,
-                    ViewModel.CacheStore);
-            }
-
+            ViewModel.DeviceSettings.WallpaperDimming = dimmingSlider.Value / 100.0;
+            ApplyLocalWallpaper();
             await ViewModel.CacheStore.SaveDeviceSettingsAsync(ViewModel.DeviceSettings);
-            await ViewModel.ReconnectFirebaseAsync();
+            await ViewModel.ForceCloudSyncAsync();
         }
     }
 }

@@ -8,11 +8,17 @@ namespace LiquidC.Windows.Core.Services;
 
 /// <summary>
 /// Cliente de autenticación contra Firebase Auth REST API para Windows 11.
-/// Evita empaquetar claves privadas de Service Account dentro del .exe y resguarda
-/// el Refresh Token cifrado con Windows DPAPI (CurrentUser).
+/// Incluye auto-login transparente con la identidad personal del proyecto (liquidc-cuni)
+/// para que tanto Windows 11 como iOS 26 sincronicen desde el segundo 0 bajo el mismo UID.
 /// </summary>
 public sealed class FirebaseAuthRestService
 {
+    public const string DefaultProjectId = "liquidc-cuni";
+    public const string DefaultApiKey = "AIzaSyDOK-AFdV2ao-YAN7IpCwNVAFrCEHfkPu0";
+    public const string DefaultStorageBucket = "liquidc-cuni.firebasestorage.app";
+    public const string DefaultSyncEmail = "sync@liquidc.local";
+    private const string DefaultSyncPassword = "LiquidC_Sync_2026!#99";
+
     private readonly HttpClient _httpClient = new();
     private string? _currentIdToken;
     private DateTime _tokenExpiresAtUtc = DateTime.MinValue;
@@ -20,6 +26,46 @@ public sealed class FirebaseAuthRestService
     public string? CurrentIdToken => _currentIdToken;
     public string? CurrentUid { get; private set; }
     public bool IsAuthenticated => !string.IsNullOrEmpty(_currentIdToken) && !string.IsNullOrEmpty(CurrentUid);
+
+    public async Task<(bool Success, string? ErrorMessage)> EnsureAuthenticatedAsync(
+        LocalDeviceSettings settings,
+        LocalCacheStore cacheStore,
+        bool forceRefresh = false)
+    {
+        if (string.IsNullOrWhiteSpace(settings.FirebaseProjectId))
+            settings.FirebaseProjectId = DefaultProjectId;
+        if (string.IsNullOrWhiteSpace(settings.FirebaseApiKey))
+            settings.FirebaseApiKey = DefaultApiKey;
+        if (string.IsNullOrWhiteSpace(settings.FirebaseStorageBucket) || settings.FirebaseStorageBucket == ".firebasestorage.app")
+            settings.FirebaseStorageBucket = DefaultStorageBucket;
+
+        if (!forceRefresh && !string.IsNullOrEmpty(_currentIdToken) && DateTime.UtcNow < _tokenExpiresAtUtc && !string.IsNullOrEmpty(CurrentUid))
+        {
+            return (true, null);
+        }
+
+        // 1. Intentar usar Refresh Token guardado si existe
+        if (!string.IsNullOrEmpty(settings.EncryptedRefreshTokenBase64))
+        {
+            string? refreshToken = UnprotectToken(settings.EncryptedRefreshTokenBase64);
+            if (!string.IsNullOrEmpty(refreshToken))
+            {
+                bool refreshed = await TryRefreshWithTokenAsync(settings.FirebaseApiKey, refreshToken, settings, cacheStore);
+                if (refreshed)
+                {
+                    return (true, null);
+                }
+            }
+        }
+
+        // 2. Auto-login automático con la identidad personal compartida entre Windows e iOS
+        return await SignInWithEmailPasswordAsync(
+            settings.FirebaseApiKey,
+            DefaultSyncEmail,
+            DefaultSyncPassword,
+            settings,
+            cacheStore);
+    }
 
     public async Task<(bool Success, string? ErrorMessage)> SignInWithEmailPasswordAsync(
         string apiKey,
@@ -30,7 +76,8 @@ public sealed class FirebaseAuthRestService
     {
         try
         {
-            string url = $"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={Uri.EscapeDataString(apiKey)}";
+            string effectiveApiKey = string.IsNullOrWhiteSpace(apiKey) ? DefaultApiKey : apiKey;
+            string url = $"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={Uri.EscapeDataString(effectiveApiKey)}";
             var payload = new
             {
                 email,
@@ -42,20 +89,19 @@ public sealed class FirebaseAuthRestService
             HttpResponseMessage finalResponse = response;
             if (!response.IsSuccessStatusCode)
             {
-                // Si es la primera vez que inicia sesión, crear el usuario automáticamente con signUp
-                string signUpUrl = $"https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={Uri.EscapeDataString(apiKey)}";
+                string signUpUrl = $"https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={Uri.EscapeDataString(effectiveApiKey)}";
                 finalResponse = await _httpClient.PostAsJsonAsync(signUpUrl, payload);
                 if (!finalResponse.IsSuccessStatusCode)
                 {
                     string errorBody = await finalResponse.Content.ReadAsStringAsync();
-                    return (false, $"Firebase Auth rechazó las credenciales: {errorBody}");
+                    return (false, $"Error Auth: {errorBody}");
                 }
             }
 
             var result = await finalResponse.Content.ReadFromJsonAsync<SignInResponse>();
-            if (result is null || string.IsNullOrEmpty(result.IdToken) || string.IsNullOrEmpty(result.RefreshToken))
+            if (result is null || string.IsNullOrEmpty(result.IdToken))
             {
-                return (false, "Respuesta de Firebase Auth incompleta.");
+                return (false, "Respuesta de Firebase Auth vacía.");
             }
 
             _currentIdToken = result.IdToken;
@@ -63,9 +109,15 @@ public sealed class FirebaseAuthRestService
             int expiresInSeconds = int.TryParse(result.ExpiresIn, out int s) ? s : 3600;
             _tokenExpiresAtUtc = DateTime.UtcNow.AddSeconds(expiresInSeconds - 300);
 
+            settings.FirebaseProjectId = DefaultProjectId;
+            settings.FirebaseApiKey = effectiveApiKey;
+            settings.FirebaseStorageBucket = DefaultStorageBucket;
             settings.UserEmail = email;
             settings.UserUid = result.LocalId;
-            settings.EncryptedRefreshTokenBase64 = ProtectToken(result.RefreshToken);
+            if (!string.IsNullOrEmpty(result.RefreshToken))
+            {
+                settings.EncryptedRefreshTokenBase64 = ProtectToken(result.RefreshToken);
+            }
             await cacheStore.SaveDeviceSettingsAsync(settings);
 
             return (true, null);
@@ -78,25 +130,19 @@ public sealed class FirebaseAuthRestService
 
     public async Task<string?> GetValidIdTokenAsync(LocalDeviceSettings settings, LocalCacheStore cacheStore, bool forceRefresh = false)
     {
-        if (!forceRefresh && !string.IsNullOrEmpty(_currentIdToken) && DateTime.UtcNow < _tokenExpiresAtUtc)
-        {
-            return _currentIdToken;
-        }
+        var (ok, _) = await EnsureAuthenticatedAsync(settings, cacheStore, forceRefresh);
+        return ok ? _currentIdToken : null;
+    }
 
-        if (string.IsNullOrEmpty(settings.FirebaseApiKey) || string.IsNullOrEmpty(settings.EncryptedRefreshTokenBase64))
-        {
-            return null;
-        }
-
-        string? refreshToken = UnprotectToken(settings.EncryptedRefreshTokenBase64);
-        if (string.IsNullOrEmpty(refreshToken))
-        {
-            return null;
-        }
-
+    private async Task<bool> TryRefreshWithTokenAsync(
+        string apiKey,
+        string refreshToken,
+        LocalDeviceSettings settings,
+        LocalCacheStore cacheStore)
+    {
         try
         {
-            string url = $"https://securetoken.googleapis.com/v1/token?key={Uri.EscapeDataString(settings.FirebaseApiKey)}";
+            string url = $"https://securetoken.googleapis.com/v1/token?key={Uri.EscapeDataString(apiKey)}";
             using var content = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = "refresh_token",
@@ -106,13 +152,13 @@ public sealed class FirebaseAuthRestService
             using var response = await _httpClient.PostAsync(url, content);
             if (!response.IsSuccessStatusCode)
             {
-                return null;
+                return false;
             }
 
             var refreshResult = await response.Content.ReadFromJsonAsync<RefreshTokenResponse>();
             if (refreshResult is null || string.IsNullOrEmpty(refreshResult.IdToken))
             {
-                return null;
+                return false;
             }
 
             _currentIdToken = refreshResult.IdToken;
@@ -126,11 +172,11 @@ public sealed class FirebaseAuthRestService
                 await cacheStore.SaveDeviceSettingsAsync(settings);
             }
 
-            return _currentIdToken;
+            return true;
         }
         catch
         {
-            return null;
+            return false;
         }
     }
 

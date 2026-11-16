@@ -1,80 +1,83 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
 using System.Net.NetworkInformation;
-using Google.Cloud.Firestore;
-using Google.Cloud.Firestore.V1;
-using Grpc.Core;
+using System.Text;
+using System.Text.Json;
 using LiquidC.Windows.Core.Models;
-using Microsoft.Win32;
 
 namespace LiquidC.Windows.Core.Services;
 
 /// <summary>
-/// Servicio de sincronización resiliente en tiempo real sobre Google.Cloud.Firestore (gRPC).
-/// Soluciona los problemas estructurales en clientes de escritorio Windows:
-/// 1. Inyecta el Firebase ID Token vía CallCredentials.FromInterceptor.
-/// 2. Renueva proactivamente el token a los 50 minutos y reinicia los streams Listen() antes de que caigan a los 60 min.
-/// 3. Escucha eventos de energía (Sleep/Resume de Windows 11) y cambios de red para reconectar automáticamente.
-/// 4. Ejecuta mutaciones de actividad diaria de forma atómica con FieldValue.ArrayUnion / FieldValue.ArrayRemove.
+/// Motor de sincronización Cloud Firestore para Windows 11 basado en la API REST v1 oficial de Firestore
+/// (`documents:commit` con transformaciones atómicas `appendMissingElements` / `removeAllFromArray`).
+///
+/// Ventajas críticas frente al SDK gRPC de servidor:
+/// 1. 100% compatible con Firebase Auth ID Tokens de cliente (sin exigir Service Account JSON).
+/// 2. Sin caídas silenciosas de canales HTTP/2 ni DLLs nativas de gRPC bloqueadas.
+/// 3. Telemetría explícita en milisegundos, origen del último cambio ("Windows 11" vs "iOS 26") y estado en vivo.
 /// </summary>
 public sealed class ResilientFirestoreWatcher : IDisposable
 {
     private readonly LocalCacheStore _cacheStore;
     private readonly FirebaseAuthRestService _authService;
+    private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
     private readonly SemaphoreSlim _syncLock = new(1, 1);
 
     private LocalDeviceSettings _settings = new();
-    private FirestoreDb? _firestoreDb;
-    private FirestoreChangeListener? _categoriesListener;
-    private FirestoreChangeListener? _activitiesListener;
-    private FirestoreChangeListener? _logsListener;
-    private PeriodicTimer? _proactiveTokenRefreshTimer;
-    private CancellationTokenSource? _timerCts;
+    private PeriodicTimer? _pollTimer;
+    private CancellationTokenSource? _cts;
 
     public event Action<LocalCacheSnapshot>? RemoteSnapshotUpdated;
-    public event Action<string>? SyncStatusChanged;
+    public event Action<bool, string, string>? SyncTelemetryChanged; // (isOnline, statusLine, detailLine)
 
     public ResilientFirestoreWatcher(LocalCacheStore cacheStore, FirebaseAuthRestService authService)
     {
         _cacheStore = cacheStore;
         _authService = authService;
 
-        SystemEvents.PowerModeChanged += OnPowerModeChanged;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
     }
 
     public async Task InitializeAndStartAsync(LocalDeviceSettings settings, LocalCacheSnapshot currentSnapshot)
     {
         _settings = settings;
-        if (string.IsNullOrWhiteSpace(settings.FirebaseProjectId) ||
-            string.IsNullOrWhiteSpace(settings.FirebaseApiKey))
+        NotifyTelemetry(false, "Conectando a Firebase...", "Autenticando en liquidc-cuni");
+
+        var (authOk, authErr) = await _authService.EnsureAuthenticatedAsync(_settings, _cacheStore);
+        if (!authOk || string.IsNullOrEmpty(_authService.CurrentUid))
         {
-            SyncStatusChanged?.Invoke("Modo Local (Sin configurar Firebase)");
+            NotifyTelemetry(false, "Error de Auth Firebase", authErr ?? "Sin UID");
             return;
         }
 
-        string? token = await _authService.GetValidIdTokenAsync(_settings, _cacheStore);
-        if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(_authService.CurrentUid))
-        {
-            SyncStatusChanged?.Invoke("Modo Local (Sesión pendiente)");
-            return;
-        }
-
-        await RebuildChannelAndListenersAsync(currentSnapshot);
-        StartProactiveRefreshLoop();
+        await PerformFullSyncCycleAsync(seedIfEmpty: true);
+        StartRealtimePollingLoop();
     }
 
     public async Task EnqueueAndFlushMutationAsync(OfflineMutation mutation)
     {
         await _cacheStore.EnqueueMutationAsync(mutation);
-        _ = Task.Run(FlushPendingMutationsAsync);
+        _ = Task.Run(async () =>
+        {
+            await FlushPendingMutationsAsync();
+            await PullRemoteChangesAsync(seedIfEmpty: false);
+        });
+    }
+
+    public async Task ForceSyncNowAsync()
+    {
+        NotifyTelemetry(true, "Sincronizando...", "Verificando cambios en liquidc-cuni");
+        await PerformFullSyncCycleAsync(seedIfEmpty: true);
+    }
+
+    private async Task PerformFullSyncCycleAsync(bool seedIfEmpty)
+    {
+        await FlushPendingMutationsAsync();
+        await PullRemoteChangesAsync(seedIfEmpty);
     }
 
     public async Task FlushPendingMutationsAsync()
     {
-        if (_firestoreDb is null || string.IsNullOrEmpty(_authService.CurrentUid))
-        {
-            return;
-        }
-
         await _syncLock.WaitAsync();
         try
         {
@@ -84,24 +87,31 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 return;
             }
 
-            string uid = _authService.CurrentUid!;
-            DocumentReference userRoot = _firestoreDb.Collection("users").Document(uid);
+            string? token = await _authService.GetValidIdTokenAsync(_settings, _cacheStore);
+            string? uid = _authService.CurrentUid;
+            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(uid))
+            {
+                NotifyTelemetry(false, $"Offline ({queue.Count} en cola)", "Esperando token Firebase Auth");
+                return;
+            }
+
+            string projectId = FirebaseAuthRestService.DefaultProjectId;
             var remaining = new List<OfflineMutation>();
 
             foreach (OfflineMutation item in queue)
             {
                 try
                 {
-                    await ApplyMutationToFirestoreAsync(userRoot, item);
+                    await ExecuteMutationRestAsync(projectId, uid, token, item);
                 }
-                catch
+                catch (Exception ex)
                 {
                     remaining.Add(item);
+                    NotifyTelemetry(false, $"Error al subir ({remaining.Count} pend.)", ex.Message);
                 }
             }
 
             await _cacheStore.SaveMutationsAsync(remaining);
-            SyncStatusChanged?.Invoke(remaining.Count == 0 ? "Sincronizado en tiempo real" : $"Pendientes offline: {remaining.Count}");
         }
         finally
         {
@@ -109,8 +119,11 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         }
     }
 
-    private static async Task ApplyMutationToFirestoreAsync(DocumentReference userRoot, OfflineMutation mutation)
+    private async Task ExecuteMutationRestAsync(string projectId, string uid, string token, OfflineMutation mutation)
     {
+        string baseDocs = $"projects/{projectId}/databases/(default)/documents/users/{uid}";
+        string commitUrl = $"https://firestore.googleapis.com/v1/projects/{projectId}/databases/(default)/documents:commit";
+
         switch (mutation.Type)
         {
             case MutationType.ToggleDayActivity:
@@ -121,236 +134,273 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                     return;
                 }
 
-                string docId = $"logs_{mutation.YearMonth.Replace('-', '_')}";
-                DocumentReference logRef = userRoot.Collection("activity_logs").Document(docId);
+                string logDocId = $"logs_{mutation.YearMonth.Replace('-', '_')}";
+                string logDocName = $"{baseDocs}/activity_logs/{logDocId}";
+                string transformType = mutation.IsCompleted ? "appendMissingElements" : "removeAllFromArray";
 
-                // Escritura atómica por elemento usando FieldValue.ArrayUnion / ArrayRemove
-                var dayDelta = new Dictionary<string, object>
+                var commitPayload = new
                 {
-                    [mutation.DayKey] = mutation.IsCompleted
-                        ? FieldValue.ArrayUnion(mutation.ActivityId)
-                        : FieldValue.ArrayRemove(mutation.ActivityId)
+                    writes = new object[]
+                    {
+                        new
+                        {
+                            update = new
+                            {
+                                name = logDocName,
+                                fields = new Dictionary<string, object>
+                                {
+                                    ["yearMonth"] = new { stringValue = mutation.YearMonth },
+                                    ["lastModifiedBy"] = new { stringValue = "Windows 11" },
+                                    ["updatedAt"] = new { stringValue = DateTime.UtcNow.ToString("O") }
+                                }
+                            },
+                            updateMask = new
+                            {
+                                fieldPaths = new[] { "yearMonth", "lastModifiedBy", "updatedAt" }
+                            },
+                            updateTransforms = new object[]
+                            {
+                                new Dictionary<string, object>
+                                {
+                                    ["fieldPath"] = $"days.`{mutation.DayKey}`",
+                                    [transformType] = new
+                                    {
+                                        values = new[]
+                                        {
+                                            new { stringValue = mutation.ActivityId }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 };
 
-                var payload = new Dictionary<string, object>
-                {
-                    ["yearMonth"] = mutation.YearMonth,
-                    ["days"] = dayDelta,
-                    ["updatedAt"] = DateTime.UtcNow.ToString("O")
-                };
-
-                await logRef.SetAsync(payload, SetOptions.MergeAll);
+                await SendPostJsonAsync(commitUrl, token, commitPayload);
                 break;
 
             case MutationType.UpsertActivity:
                 if (mutation.ActivityPayload is null) return;
                 ActivityItem act = mutation.ActivityPayload;
-                DocumentReference actRef = userRoot.Collection("activities").Document(act.Id);
-                await actRef.SetAsync(new Dictionary<string, object?>
-                {
-                    ["id"] = act.Id,
-                    ["categoryId"] = act.CategoryId,
-                    ["name"] = act.Name,
-                    ["order"] = act.Order,
-                    ["hasDetail"] = act.HasDetail,
-                    ["markdownContent"] = act.MarkdownContent,
-                    ["attachments"] = act.Attachments.Select(a => new Dictionary<string, object>
-                    {
-                        ["name"] = a.Name,
-                        ["url"] = a.Url,
-                        ["type"] = a.Type
-                    }).ToList(),
-                    ["isArchived"] = act.IsArchived,
-                    ["createdAt"] = act.CreatedAt,
-                    ["archivedAt"] = act.ArchivedAt
-                }, SetOptions.MergeAll);
+                await UpsertActivityDocumentAsync(baseDocs, token, act);
                 break;
 
             case MutationType.UpsertCategory:
                 if (mutation.CategoryPayload is null) return;
                 CategoryItem cat = mutation.CategoryPayload;
-                DocumentReference catRef = userRoot.Collection("categories").Document(cat.Id);
-                await catRef.SetAsync(new Dictionary<string, object>
-                {
-                    ["id"] = cat.Id,
-                    ["name"] = cat.Name,
-                    ["order"] = cat.Order,
-                    ["isArchived"] = cat.IsArchived,
-                    ["createdAt"] = cat.CreatedAt
-                }, SetOptions.MergeAll);
+                await UpsertCategoryDocumentAsync(baseDocs, token, cat);
                 break;
 
             case MutationType.UpdateConfig:
                 if (mutation.ConfigPayload is null) return;
                 UserConfig cfg = mutation.ConfigPayload;
-                DocumentReference cfgRef = userRoot.Collection("config").Document("main");
-                await cfgRef.SetAsync(new Dictionary<string, object>
-                {
-                    ["firstUseDate"] = cfg.FirstUseDate,
-                    ["dayRolloverHour"] = cfg.DayRolloverHour,
-                    ["updatedAt"] = cfg.UpdatedAt
-                }, SetOptions.MergeAll);
+                await UpsertConfigDocumentAsync(baseDocs, token, cfg);
                 break;
         }
     }
 
-    private async Task RebuildChannelAndListenersAsync(LocalCacheSnapshot snapshot)
+    private async Task PullRemoteChangesAsync(bool seedIfEmpty)
     {
-        await StopListenersAsync();
-
+        var sw = Stopwatch.StartNew();
         try
         {
-            CallCredentials callCredentials = CallCredentials.FromInterceptor(async (_, metadata) =>
+            string? token = await _authService.GetValidIdTokenAsync(_settings, _cacheStore);
+            string? uid = _authService.CurrentUid;
+            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(uid))
             {
-                string? validToken = await _authService.GetValidIdTokenAsync(_settings, _cacheStore);
-                if (!string.IsNullOrEmpty(validToken))
-                {
-                    metadata.Add("authorization", $"Bearer {validToken}");
-                }
-            });
-
-            ChannelCredentials channelCredentials = ChannelCredentials.Create(new SslCredentials(), callCredentials);
-            var builder = new FirestoreClientBuilder
-            {
-                ChannelCredentials = channelCredentials
-            };
-
-            _firestoreDb = await FirestoreDb.CreateAsync(_settings.FirebaseProjectId, builder.Build());
-            string uid = _authService.CurrentUid!;
-            DocumentReference userRoot = _firestoreDb.Collection("users").Document(uid);
-
-            // Si la base en la nube está vacía por ser primera conexión, subir la semilla inicial
-            QuerySnapshot existingCats = await userRoot.Collection("categories").Limit(1).GetSnapshotAsync();
-            if (existingCats.Count == 0)
-            {
-                await SeedInitialRemoteDataAsync(userRoot, snapshot);
+                return;
             }
 
-            await FlushPendingMutationsAsync();
+            string projectId = FirebaseAuthRestService.DefaultProjectId;
+            string baseUrl = $"https://firestore.googleapis.com/v1/projects/{projectId}/databases/(default)/documents/users/{uid}";
+            string baseDocs = $"projects/{projectId}/databases/(default)/documents/users/{uid}";
 
-            // 1. Listener en tiempo real para Categorías
-            _categoriesListener = userRoot.Collection("categories").Listen(querySnapshot =>
+            var snapshot = await _cacheStore.LoadSnapshotAsync();
+
+            // 1. Leer Categorías
+            using JsonDocument? catsJson = await GetJsonDocumentAsync($"{baseUrl}/categories?pageSize=100", token);
+            if (catsJson is not null && catsJson.RootElement.TryGetProperty("documents", out JsonElement catDocs))
             {
-                _ = HandleCategoriesSnapshotAsync(querySnapshot);
-            });
-
-            // 2. Listener en tiempo real para Actividades
-            _activitiesListener = userRoot.Collection("activities").Listen(querySnapshot =>
+                var parsedCats = ParseCategories(catDocs);
+                if (parsedCats.Count > 0)
+                {
+                    snapshot.Categories = parsedCats.OrderBy(c => c.Order).ToList();
+                }
+            }
+            else if (seedIfEmpty)
             {
-                _ = HandleActivitiesSnapshotAsync(querySnapshot);
-            });
+                // Si la nube aún no tiene las categorías iniciales para este UID, sembrarlas ahora
+                await SeedInitialDataToFirestoreAsync(baseDocs, token, snapshot);
+            }
 
-            // 3. Listener en tiempo real para los Documentos Mensuales (máximo 12 lecturas para un año entero)
-            _logsListener = userRoot.Collection("activity_logs").Listen(querySnapshot =>
+            // 2. Leer Actividades
+            using JsonDocument? actsJson = await GetJsonDocumentAsync($"{baseUrl}/activities?pageSize=200", token);
+            if (actsJson is not null && actsJson.RootElement.TryGetProperty("documents", out JsonElement actDocs))
             {
-                _ = HandleLogsSnapshotAsync(querySnapshot);
-            });
+                var parsedActs = ParseActivities(actDocs);
+                if (parsedActs.Count > 0)
+                {
+                    snapshot.Activities = parsedActs.OrderBy(a => a.Order).ToList();
+                }
+            }
 
-            SyncStatusChanged?.Invoke("Sincronizado en tiempo real");
+            // 3. Leer Registros Mensuales (máximo 12 lecturas por año)
+            string lastOrigin = "Cloud";
+            using JsonDocument? logsJson = await GetJsonDocumentAsync($"{baseUrl}/activity_logs?pageSize=24", token);
+            if (logsJson is not null && logsJson.RootElement.TryGetProperty("documents", out JsonElement logDocs))
+            {
+                var (parsedLogs, latestModifiedBy) = ParseMonthlyLogs(logDocs);
+                foreach (var kvp in parsedLogs)
+                {
+                    snapshot.MonthlyLogs[kvp.Key] = kvp.Value;
+                }
+                if (!string.IsNullOrEmpty(latestModifiedBy))
+                {
+                    lastOrigin = latestModifiedBy;
+                }
+            }
+
+            await _cacheStore.SaveSnapshotAsync(snapshot);
+            RemoteSnapshotUpdated?.Invoke(snapshot);
+
+            sw.Stop();
+            NotifyTelemetry(
+                true,
+                $"Cloud OK · {sw.ElapsedMilliseconds} ms",
+                $"UID {uid[..6]} · Últ. origen: {lastOrigin} ({DateTime.Now:HH:mm:ss})");
         }
         catch (Exception ex)
         {
-            SyncStatusChanged?.Invoke($"Modo Offline ({ex.GetType().Name})");
+            NotifyTelemetry(false, "Error de conexión Cloud", ex.Message);
         }
     }
 
-    private static async Task SeedInitialRemoteDataAsync(DocumentReference userRoot, LocalCacheSnapshot snapshot)
+    private async Task SeedInitialDataToFirestoreAsync(string baseDocs, string token, LocalCacheSnapshot snapshot)
     {
-        WriteBatch batch = userRoot.Database.StartBatch();
-
-        DocumentReference cfgRef = userRoot.Collection("config").Document("main");
-        batch.Set(cfgRef, new Dictionary<string, object>
+        await UpsertConfigDocumentAsync(baseDocs, token, snapshot.Config);
+        foreach (CategoryItem cat in snapshot.Categories)
         {
-            ["firstUseDate"] = snapshot.Config.FirstUseDate,
-            ["dayRolloverHour"] = snapshot.Config.DayRolloverHour,
-            ["updatedAt"] = DateTime.UtcNow.ToString("O")
-        }, SetOptions.MergeAll);
-
-        foreach (var cat in snapshot.Categories)
-        {
-            DocumentReference catRef = userRoot.Collection("categories").Document(cat.Id);
-            batch.Set(catRef, new Dictionary<string, object>
-            {
-                ["id"] = cat.Id,
-                ["name"] = cat.Name,
-                ["order"] = cat.Order,
-                ["isArchived"] = cat.IsArchived,
-                ["createdAt"] = cat.CreatedAt
-            }, SetOptions.MergeAll);
+            await UpsertCategoryDocumentAsync(baseDocs, token, cat);
         }
-
-        foreach (var act in snapshot.Activities)
+        foreach (ActivityItem act in snapshot.Activities)
         {
-            DocumentReference actRef = userRoot.Collection("activities").Document(act.Id);
-            batch.Set(actRef, new Dictionary<string, object?>
+            await UpsertActivityDocumentAsync(baseDocs, token, act);
+        }
+    }
+
+    private async Task UpsertConfigDocumentAsync(string baseDocs, string token, UserConfig cfg)
+    {
+        string url = $"https://firestore.googleapis.com/v1/{baseDocs}/config/main";
+        var payload = new
+        {
+            fields = new Dictionary<string, object>
             {
-                ["id"] = act.Id,
-                ["categoryId"] = act.CategoryId,
-                ["name"] = act.Name,
-                ["order"] = act.Order,
-                ["hasDetail"] = act.HasDetail,
-                ["markdownContent"] = act.MarkdownContent,
-                ["attachments"] = act.Attachments.Select(a => new Dictionary<string, object>
+                ["firstUseDate"] = new { stringValue = cfg.FirstUseDate },
+                ["dayRolloverHour"] = new { integerValue = cfg.DayRolloverHour.ToString() },
+                ["lastModifiedBy"] = new { stringValue = "Windows 11" },
+                ["updatedAt"] = new { stringValue = DateTime.UtcNow.ToString("O") }
+            }
+        };
+        await SendPatchJsonAsync(url, token, payload);
+    }
+
+    private async Task UpsertCategoryDocumentAsync(string baseDocs, string token, CategoryItem cat)
+    {
+        string url = $"https://firestore.googleapis.com/v1/{baseDocs}/categories/{Uri.EscapeDataString(cat.Id)}";
+        var payload = new
+        {
+            fields = new Dictionary<string, object>
+            {
+                ["id"] = new { stringValue = cat.Id },
+                ["name"] = new { stringValue = cat.Name },
+                ["order"] = new { integerValue = cat.Order.ToString() },
+                ["isArchived"] = new { booleanValue = cat.IsArchived },
+                ["createdAt"] = new { stringValue = cat.CreatedAt }
+            }
+        };
+        await SendPatchJsonAsync(url, token, payload);
+    }
+
+    private async Task UpsertActivityDocumentAsync(string baseDocs, string token, ActivityItem act)
+    {
+        string url = $"https://firestore.googleapis.com/v1/{baseDocs}/activities/{Uri.EscapeDataString(act.Id)}";
+        var attachmentValues = act.Attachments.Select(a => new
+        {
+            mapValue = new
+            {
+                fields = new Dictionary<string, object>
                 {
-                    ["name"] = a.Name,
-                    ["url"] = a.Url,
-                    ["type"] = a.Type
-                }).ToList(),
-                ["isArchived"] = act.IsArchived,
-                ["createdAt"] = act.CreatedAt,
-                ["archivedAt"] = act.ArchivedAt
-            }, SetOptions.MergeAll);
+                    ["name"] = new { stringValue = a.Name },
+                    ["url"] = new { stringValue = a.Url },
+                    ["type"] = new { stringValue = a.Type }
+                }
+            }
+        }).ToArray();
+
+        var fields = new Dictionary<string, object>
+        {
+            ["id"] = new { stringValue = act.Id },
+            ["categoryId"] = new { stringValue = act.CategoryId },
+            ["name"] = new { stringValue = act.Name },
+            ["order"] = new { integerValue = act.Order.ToString() },
+            ["hasDetail"] = new { booleanValue = act.HasDetail },
+            ["markdownContent"] = new { stringValue = act.MarkdownContent ?? string.Empty },
+            ["attachments"] = new { arrayValue = new { values = attachmentValues } },
+            ["isArchived"] = new { booleanValue = act.IsArchived },
+            ["createdAt"] = new { stringValue = act.CreatedAt },
+            ["lastModifiedBy"] = new { stringValue = "Windows 11" }
+        };
+
+        if (!string.IsNullOrEmpty(act.ArchivedAt))
+        {
+            fields["archivedAt"] = new { stringValue = act.ArchivedAt };
         }
 
-        await batch.CommitAsync();
+        await SendPatchJsonAsync(url, token, new { fields });
     }
 
-    private async Task HandleCategoriesSnapshotAsync(QuerySnapshot querySnapshot)
+    private static List<CategoryItem> ParseCategories(JsonElement docsArray)
     {
-        var snapshot = await _cacheStore.LoadSnapshotAsync();
         var list = new List<CategoryItem>();
-
-        foreach (DocumentSnapshot doc in querySnapshot.Documents)
+        foreach (JsonElement doc in docsArray.EnumerateArray())
         {
-            Dictionary<string, object> d = doc.ToDictionary();
+            if (!doc.TryGetProperty("fields", out JsonElement f)) continue;
+            string docId = ExtractDocId(doc);
             list.Add(new CategoryItem
             {
-                Id = d.TryGetValue("id", out var id) ? id?.ToString() ?? doc.Id : doc.Id,
-                Name = d.TryGetValue("name", out var n) ? n?.ToString() ?? "" : "",
-                Order = d.TryGetValue("order", out var o) && Convert.ToInt32(o) is int ord ? ord : 1,
-                IsArchived = d.TryGetValue("isArchived", out var ar) && ar is bool b && b,
-                CreatedAt = d.TryGetValue("createdAt", out var c) ? c?.ToString() ?? "" : ""
+                Id = GetString(f, "id", docId),
+                Name = GetString(f, "name", ""),
+                Order = GetInt(f, "order", 1),
+                IsArchived = GetBool(f, "isArchived", false),
+                CreatedAt = GetString(f, "createdAt", "")
             });
         }
-
-        if (list.Count > 0)
-        {
-            snapshot.Categories = list.OrderBy(c => c.Order).ToList();
-            await _cacheStore.SaveSnapshotAsync(snapshot);
-            RemoteSnapshotUpdated?.Invoke(snapshot);
-        }
+        return list;
     }
 
-    private async Task HandleActivitiesSnapshotAsync(QuerySnapshot querySnapshot)
+    private static List<ActivityItem> ParseActivities(JsonElement docsArray)
     {
-        var snapshot = await _cacheStore.LoadSnapshotAsync();
         var list = new List<ActivityItem>();
-
-        foreach (DocumentSnapshot doc in querySnapshot.Documents)
+        foreach (JsonElement doc in docsArray.EnumerateArray())
         {
-            Dictionary<string, object> d = doc.ToDictionary();
+            if (!doc.TryGetProperty("fields", out JsonElement f)) continue;
+            string docId = ExtractDocId(doc);
             var attachments = new List<AttachmentItem>();
-            if (d.TryGetValue("attachments", out var rawAtt) && rawAtt is IEnumerable<object> attEnum)
+
+            if (f.TryGetProperty("attachments", out JsonElement attProp) &&
+                attProp.TryGetProperty("arrayValue", out JsonElement arrVal) &&
+                arrVal.TryGetProperty("values", out JsonElement vals))
             {
-                foreach (object item in attEnum)
+                foreach (JsonElement v in vals.EnumerateArray())
                 {
-                    if (item is IDictionary<string, object> map)
+                    if (v.TryGetProperty("mapValue", out JsonElement mv) &&
+                        mv.TryGetProperty("fields", out JsonElement af))
                     {
                         attachments.Add(new AttachmentItem
                         {
-                            Name = map.TryGetValue("name", out var an) ? an?.ToString() ?? "" : "",
-                            Url = map.TryGetValue("url", out var au) ? au?.ToString() ?? "" : "",
-                            Type = map.TryGetValue("type", out var at) ? at?.ToString() ?? "pdf" : "pdf"
+                            Name = GetString(af, "name", ""),
+                            Url = GetString(af, "url", ""),
+                            Type = GetString(af, "type", "pdf")
                         });
                     }
                 }
@@ -358,81 +408,159 @@ public sealed class ResilientFirestoreWatcher : IDisposable
 
             list.Add(new ActivityItem
             {
-                Id = d.TryGetValue("id", out var id) ? id?.ToString() ?? doc.Id : doc.Id,
-                CategoryId = d.TryGetValue("categoryId", out var cid) ? cid?.ToString() ?? "" : "",
-                Name = d.TryGetValue("name", out var n) ? n?.ToString() ?? "" : "",
-                Order = d.TryGetValue("order", out var o) && Convert.ToInt32(o) is int ord ? ord : 1,
-                HasDetail = d.TryGetValue("hasDetail", out var hd) && hd is bool bh && bh,
-                MarkdownContent = d.TryGetValue("markdownContent", out var md) ? md?.ToString() ?? "" : "",
+                Id = GetString(f, "id", docId),
+                CategoryId = GetString(f, "categoryId", ""),
+                Name = GetString(f, "name", ""),
+                Order = GetInt(f, "order", 1),
+                HasDetail = GetBool(f, "hasDetail", false),
+                MarkdownContent = GetString(f, "markdownContent", ""),
                 Attachments = attachments,
-                IsArchived = d.TryGetValue("isArchived", out var ia) && ia is bool ba && ba,
-                CreatedAt = d.TryGetValue("createdAt", out var ca) ? ca?.ToString() ?? "" : "",
-                ArchivedAt = d.TryGetValue("archivedAt", out var aa) ? aa?.ToString() : null
+                IsArchived = GetBool(f, "isArchived", false),
+                CreatedAt = GetString(f, "createdAt", ""),
+                ArchivedAt = f.TryGetProperty("archivedAt", out _) ? GetString(f, "archivedAt", "") : null
             });
         }
-
-        if (list.Count > 0)
-        {
-            snapshot.Activities = list.OrderBy(a => a.Order).ToList();
-            await _cacheStore.SaveSnapshotAsync(snapshot);
-            RemoteSnapshotUpdated?.Invoke(snapshot);
-        }
+        return list;
     }
 
-    private async Task HandleLogsSnapshotAsync(QuerySnapshot querySnapshot)
+    private static (Dictionary<string, MonthlyActivityLog> Logs, string LatestModifiedBy) ParseMonthlyLogs(JsonElement docsArray)
     {
-        var snapshot = await _cacheStore.LoadSnapshotAsync();
+        var result = new Dictionary<string, MonthlyActivityLog>();
+        string latestOrigin = "Cloud";
+        string latestTimestamp = "";
 
-        foreach (DocumentSnapshot doc in querySnapshot.Documents)
+        foreach (JsonElement doc in docsArray.EnumerateArray())
         {
-            Dictionary<string, object> d = doc.ToDictionary();
-            string yearMonth = d.TryGetValue("yearMonth", out var ym) && ym is not null
-                ? ym.ToString()!
-                : doc.Id.Replace("logs_", "").Replace('_', '-');
+            if (!doc.TryGetProperty("fields", out JsonElement f)) continue;
+            string docId = ExtractDocId(doc);
+            string ym = GetString(f, "yearMonth", docId.Replace("logs_", "").Replace('_', '-'));
+            string updatedAt = GetString(f, "updatedAt", "");
+            string modifiedBy = GetString(f, "lastModifiedBy", "iOS / Cloud");
+
+            if (string.CompareOrdinal(updatedAt, latestTimestamp) >= 0 && !string.IsNullOrEmpty(modifiedBy))
+            {
+                latestTimestamp = updatedAt;
+                latestOrigin = modifiedBy;
+            }
 
             var daysMap = new Dictionary<string, List<string>>();
-            if (d.TryGetValue("days", out var rawDays) && rawDays is IDictionary<string, object> dict)
+            if (f.TryGetProperty("days", out JsonElement daysProp) &&
+                daysProp.TryGetProperty("mapValue", out JsonElement mapVal) &&
+                mapVal.TryGetProperty("fields", out JsonElement dayFields))
             {
-                foreach (var kvp in dict)
+                foreach (JsonProperty dayProp in dayFields.EnumerateObject())
                 {
-                    if (kvp.Value is IEnumerable<object> arr)
+                    var actIds = new List<string>();
+                    if (dayProp.Value.TryGetProperty("arrayValue", out JsonElement arr) &&
+                        arr.TryGetProperty("values", out JsonElement vals))
                     {
-                        daysMap[kvp.Key] = arr
-                            .Select(x => x?.ToString() ?? "")
-                            .Where(s => !string.IsNullOrEmpty(s))
-                            .Distinct()
-                            .ToList();
+                        foreach (JsonElement item in vals.EnumerateArray())
+                        {
+                            if (item.TryGetProperty("stringValue", out JsonElement sv) &&
+                                !string.IsNullOrWhiteSpace(sv.GetString()))
+                            {
+                                actIds.Add(sv.GetString()!);
+                            }
+                        }
                     }
+                    daysMap[dayProp.Name] = actIds.Distinct().ToList();
                 }
             }
 
-            snapshot.MonthlyLogs[yearMonth] = new MonthlyActivityLog
+            result[ym] = new MonthlyActivityLog
             {
-                YearMonth = yearMonth,
+                YearMonth = ym,
                 Days = daysMap,
-                UpdatedAt = d.TryGetValue("updatedAt", out var u) ? u?.ToString() ?? "" : ""
+                UpdatedAt = updatedAt
             };
         }
 
-        await _cacheStore.SaveSnapshotAsync(snapshot);
-        RemoteSnapshotUpdated?.Invoke(snapshot);
+        return (result, latestOrigin);
     }
 
-    private void StartProactiveRefreshLoop()
+    private static string ExtractDocId(JsonElement doc)
     {
-        _timerCts?.Cancel();
-        _timerCts = new CancellationTokenSource();
-        _proactiveTokenRefreshTimer = new PeriodicTimer(TimeSpan.FromMinutes(50));
+        if (doc.TryGetProperty("name", out JsonElement nameProp))
+        {
+            string full = nameProp.GetString() ?? "";
+            int idx = full.LastIndexOf('/');
+            return idx >= 0 ? full[(idx + 1)..] : full;
+        }
+        return string.Empty;
+    }
+
+    private static string GetString(JsonElement fields, string key, string fallback)
+    {
+        if (fields.TryGetProperty(key, out JsonElement prop) &&
+            prop.TryGetProperty("stringValue", out JsonElement val))
+        {
+            return val.GetString() ?? fallback;
+        }
+        return fallback;
+    }
+
+    private static int GetInt(JsonElement fields, string key, int fallback)
+    {
+        if (fields.TryGetProperty(key, out JsonElement prop) &&
+            prop.TryGetProperty("integerValue", out JsonElement val) &&
+            int.TryParse(val.GetString(), out int parsed))
+        {
+            return parsed;
+        }
+        return fallback;
+    }
+
+    private static bool GetBool(JsonElement fields, string key, bool fallback)
+    {
+        if (fields.TryGetProperty(key, out JsonElement prop) &&
+            prop.TryGetProperty("booleanValue", out JsonElement val))
+        {
+            return val.GetBoolean();
+        }
+        return fallback;
+    }
+
+    private async Task<JsonDocument?> GetJsonDocumentAsync(string url, string token)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var resp = await _httpClient.SendAsync(req);
+        if (!resp.IsSuccessStatusCode) return null;
+        string body = await resp.Content.ReadAsStringAsync();
+        return JsonDocument.Parse(body);
+    }
+
+    private async Task SendPostJsonAsync(string url, string token, object payload)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await _httpClient.SendAsync(req);
+        resp.EnsureSuccessStatusCode();
+    }
+
+    private async Task SendPatchJsonAsync(string url, string token, object payload)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Patch, url);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await _httpClient.SendAsync(req);
+        resp.EnsureSuccessStatusCode();
+    }
+
+    private void StartRealtimePollingLoop()
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        _pollTimer = new PeriodicTimer(TimeSpan.FromSeconds(5));
 
         _ = Task.Run(async () =>
         {
             try
             {
-                while (await _proactiveTokenRefreshTimer.WaitForNextTickAsync(_timerCts.Token))
+                while (await _pollTimer.WaitForNextTickAsync(_cts.Token))
                 {
-                    await _authService.GetValidIdTokenAsync(_settings, _cacheStore, forceRefresh: true);
-                    var snapshot = await _cacheStore.LoadSnapshotAsync();
-                    await RebuildChannelAndListenersAsync(snapshot);
+                    await PerformFullSyncCycleAsync(seedIfEmpty: false);
                 }
             }
             catch (OperationCanceledException)
@@ -441,57 +569,25 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         });
     }
 
-    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
-    {
-        if (e.Mode == PowerModes.Resume)
-        {
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(2500);
-                await _authService.GetValidIdTokenAsync(_settings, _cacheStore, forceRefresh: true);
-                var snapshot = await _cacheStore.LoadSnapshotAsync();
-                await RebuildChannelAndListenersAsync(snapshot);
-            });
-        }
-    }
-
     private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
     {
         if (e.IsAvailable)
         {
             _ = Task.Run(async () =>
             {
-                await Task.Delay(1500);
-                var snapshot = await _cacheStore.LoadSnapshotAsync();
-                await RebuildChannelAndListenersAsync(snapshot);
+                await Task.Delay(1200);
+                await PerformFullSyncCycleAsync(seedIfEmpty: false);
             });
         }
     }
 
-    private async Task StopListenersAsync()
-    {
-        try
-        {
-            if (_categoriesListener is not null) await _categoriesListener.StopAsync();
-            if (_activitiesListener is not null) await _activitiesListener.StopAsync();
-            if (_logsListener is not null) await _logsListener.StopAsync();
-        }
-        catch
-        {
-        }
-        finally
-        {
-            _categoriesListener = null;
-            _activitiesListener = null;
-            _logsListener = null;
-        }
-    }
+    private void NotifyTelemetry(bool isOnline, string status, string detail)
+        => SyncTelemetryChanged?.Invoke(isOnline, status, detail);
 
     public void Dispose()
     {
-        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
-        _timerCts?.Cancel();
-        _proactiveTokenRefreshTimer?.Dispose();
+        _cts?.Cancel();
+        _pollTimer?.Dispose();
     }
 }

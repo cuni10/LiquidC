@@ -42,6 +42,9 @@ public sealed class AttachmentItem
 
     [JsonPropertyName("type")]
     public string Type { get; set; } = "pdf"; // "pdf" | "image"
+
+    [JsonIgnore]
+    public Uri? SafeUri => Uri.TryCreate(Url, UriKind.Absolute, out var u) ? u : null;
 }
 
 public sealed class ActivityItem
