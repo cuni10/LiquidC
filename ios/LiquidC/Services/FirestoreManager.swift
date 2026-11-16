@@ -1,9 +1,9 @@
 import Foundation
 import SwiftUI
 
-/// Motor de sincronización Cloud Firestore 100% nativo sobre URLSession (REST v1 + Transformaciones Atómicas).
-/// Soluciona el bloqueo de Keychain (-34018 errSecMissingEntitlement) en apps instaladas mediante SideStore,
-/// usando exactamente el mismo protocolo JSON que el cliente de Windows 11.
+/// Motor de sincronización Cloud Firestore para iOS 26 con Algoritmo de Coalescencia de Mutaciones
+/// y Barrera de Época (Lamport/Mutation Epoch Guard + Write Debouncing de 350 ms) para evitar
+/// que las casillas se reviertan al tocar rápidamente.
 @MainActor
 final class FirestoreManager: ObservableObject {
     static let sessionVersionKey = "liquidc.session.version.v2"
@@ -15,7 +15,7 @@ final class FirestoreManager: ObservableObject {
     @Published var isLoggedIn: Bool = false
     @Published var loginErrorText: String = ""
     @Published var isOnline: Bool = false
-    @Published var syncStatusText: String = "Offline"
+    @Published var syncStatusText: String = "iOS · 0ms"
     @Published var currentUserEmail: String = "cuticraft@gmail.com"
 
     @Published var config: UserConfig
@@ -25,6 +25,20 @@ final class FirestoreManager: ObservableObject {
 
     @Published var selectedDate: Date
     @Published var activeCategoryFilterId: String? = nil
+
+    private struct PendingToggleEntry: Sendable {
+        let yearMonth: String
+        let dayKey: String
+        let activityId: String
+        let isCompleted: Bool
+        let epoch: Int
+    }
+
+    private var pendingToggles: [String: PendingToggleEntry] = [:]
+    private var mutationEpoch: Int = 0
+    private var inFlightWrites: Int = 0
+    private var lastLocalMutationAt: Date = .distantPast
+    private var debounceTask: Task<Void, Never>?
 
     private var currentIdToken: String?
     private var currentUid: String?
@@ -109,7 +123,6 @@ final class FirestoreManager: ObservableObject {
         }
     }
 
-    // MARK: - Inicio de Sesión Obligatorio y Reset Limpio (v2)
     private func initializeSessionOrReset() async {
         let savedVersion = UserDefaults.standard.string(forKey: Self.sessionVersionKey)
         guard savedVersion == Self.currentSessionVersion,
@@ -128,7 +141,7 @@ final class FirestoreManager: ObservableObject {
         let ok = await refreshIdToken(using: savedRefresh)
         if ok {
             isLoggedIn = true
-            await pullRemoteChanges(seedIfEmpty: true)
+            await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
             startPollingLoop()
         } else {
             resetLocalDatabaseToSeed()
@@ -190,7 +203,7 @@ final class FirestoreManager: ObservableObject {
             resetLocalDatabaseToSeed()
             self.isLoggedIn = true
 
-            await pullRemoteChanges(seedIfEmpty: true)
+            await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
             startPollingLoop()
         } catch {
             loginErrorText = error.localizedDescription
@@ -198,8 +211,10 @@ final class FirestoreManager: ObservableObject {
     }
 
     func logoutAndReset() {
+        debounceTask?.cancel()
         pollTask?.cancel()
         pollTask = nil
+        pendingToggles.removeAll()
         currentIdToken = nil
         currentUid = nil
         isOnline = false
@@ -228,13 +243,12 @@ final class FirestoreManager: ObservableObject {
         saveLocalSnapshot()
     }
 
-    // MARK: - Toggle Diario Optimista (0 ms + Escritura Atómica REST commit)
+    // MARK: - Toggle Diario con Algoritmo de Coalescencia (350 ms Debounce + Epoch Guard)
     func toggleActivity(_ activityId: String) {
         guard isSelectedDateEditable else { return }
 
         let ym = LogicalDateService.yearMonthKey(from: selectedDate)
         let dk = LogicalDateService.dayKey(from: selectedDate)
-        let docId = LogicalDateService.documentId(from: selectedDate)
 
         var log = monthlyLogs[ym] ?? MonthlyActivityLog(
             yearMonth: ym,
@@ -257,53 +271,111 @@ final class FirestoreManager: ObservableObject {
         monthlyLogs[ym] = log
         saveLocalSnapshot()
 
-        Task {
-            await pushAtomicDayToggle(yearMonth: ym, docId: docId, dayKey: dk, activityId: activityId, isCompleted: isNowCompleted)
-            await pullRemoteChanges(seedIfEmpty: false)
+        // Incrementar época de mutación y fusionar en el diccionario de coalescencia
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
+        let key = "\(ym):\(dk):\(activityId)"
+        pendingToggles[key] = PendingToggleEntry(
+            yearMonth: ym,
+            dayKey: dk,
+            activityId: activityId,
+            isCompleted: isNowCompleted,
+            epoch: mutationEpoch
+        )
+
+        debounceTask?.cancel()
+        debounceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            if Task.isCancelled { return }
+            await flushCoalescedToggles()
         }
     }
 
     func forceSyncNow() {
-        Task {
-            await pullRemoteChanges(seedIfEmpty: true)
+        Task { @MainActor in
+            await flushCoalescedToggles()
+            await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
         }
     }
 
-    private func pushAtomicDayToggle(yearMonth: String, docId: String, dayKey: String, activityId: String, isCompleted: Bool) async {
-        guard let token = await validIdToken(), let uid = currentUid else { return }
-        let commitURL = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents:commit")!
-        let docName = "projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activity_logs/\(docId)"
-        let transformKey = isCompleted ? "appendMissingElements" : "removeAllFromArray"
+    private func flushCoalescedToggles() async {
+        guard !pendingToggles.isEmpty else { return }
+        inFlightWrites += 1
+        defer { inFlightWrites -= 1 }
 
-        let payload: [String: Any] = [
-            "writes": [
-                [
-                    "update": [
-                        "name": docName,
-                        "fields": [
-                            "yearMonth": ["stringValue": yearMonth],
-                            "lastModifiedBy": ["stringValue": "iOS"],
-                            "updatedAt": ["stringValue": ISO8601DateFormatter().string(from: Date())]
+        guard let token = await validIdToken(), let uid = currentUid else {
+            isOnline = false
+            syncStatusText = "Offline"
+            return
+        }
+
+        let snapshotEntries = pendingToggles
+        let groupedByMonth = Dictionary(grouping: snapshotEntries.values, by: \.yearMonth)
+        let commitURL = URL(string: "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents:commit")!
+
+        for (ym, entries) in groupedByMonth {
+            let docId = "logs_\(ym.replacingOccurrences(of: "-", with: "_"))"
+            let docName = "projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)/activity_logs/\(docId)"
+
+            var transforms: [[String: Any]] = []
+            let groupedByDay = Dictionary(grouping: entries, by: \.dayKey)
+
+            for (dk, dayEntries) in groupedByDay {
+                let toAdd = Array(Set(dayEntries.filter(\.isCompleted).map(\.activityId)))
+                let toRemove = Array(Set(dayEntries.filter { !$0.isCompleted }.map(\.activityId)))
+
+                if !toAdd.isEmpty {
+                    transforms.append([
+                        "fieldPath": "days.`\(dk)`",
+                        "appendMissingElements": [
+                            "values": toAdd.map { ["stringValue": $0] }
                         ]
-                    ],
-                    "updateMask": [
-                        "fieldPaths": ["yearMonth", "lastModifiedBy", "updatedAt"]
-                    ],
-                    "updateTransforms": [
+                    ])
+                }
+                if !toRemove.isEmpty {
+                    transforms.append([
+                        "fieldPath": "days.`\(dk)`",
+                        "removeAllFromArray": [
+                            "values": toRemove.map { ["stringValue": $0] }
+                        ]
+                    ])
+                }
+            }
+
+            if !transforms.isEmpty {
+                let start = Date()
+                let payload: [String: Any] = [
+                    "writes": [
                         [
-                            "fieldPath": "days.`\(dayKey)`",
-                            transformKey: [
-                                "values": [
-                                    ["stringValue": activityId]
+                            "update": [
+                                "name": docName,
+                                "fields": [
+                                    "yearMonth": ["stringValue": ym],
+                                    "lastModifiedBy": ["stringValue": "iOS"],
+                                    "updatedAt": ["stringValue": ISO8601DateFormatter().string(from: Date())]
                                 ]
-                            ]
+                            ],
+                            "updateMask": [
+                                "fieldPaths": ["yearMonth", "lastModifiedBy", "updatedAt"]
+                            ],
+                            "updateTransforms": transforms
                         ]
                     ]
                 ]
-            ]
-        ]
+                if (try? await sendJSONRequest(url: commitURL, method: "POST", token: token, payload: payload)) != nil {
+                    let ms = Int(Date().timeIntervalSince(start) * 1000)
+                    isOnline = true
+                    syncStatusText = "iOS · \(ms)ms"
+                }
+            }
 
-        _ = try? await sendJSONRequest(url: commitURL, method: "POST", token: token, payload: payload)
+            for entry in entries {
+                let k = "\(entry.yearMonth):\(entry.dayKey):\(entry.activityId)"
+                if let current = pendingToggles[k], current.epoch == entry.epoch {
+                    pendingToggles.removeValue(forKey: k)
+                }
+            }
+        }
     }
 
     // MARK: - ABM de Actividades y Categorías
@@ -317,6 +389,8 @@ final class FirestoreManager: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
         let nowISO = ISO8601DateFormatter().string(from: Date())
         let hasDetail = !markdownContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
 
@@ -356,6 +430,8 @@ final class FirestoreManager: ObservableObject {
 
     func setActivityArchived(_ activityId: String, isArchived: Bool) {
         guard let idx = activities.firstIndex(where: { $0.id == activityId }) else { return }
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
         activities[idx].isArchived = isArchived
         activities[idx].archivedAt = isArchived ? ISO8601DateFormatter().string(from: Date()) : nil
         let target = activities[idx]
@@ -370,6 +446,8 @@ final class FirestoreManager: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
         let nextOrder = (categories.map(\.order).max() ?? 0) + 1
         let cat = CategoryItem(
             id: "cat_\(UUID().uuidString.prefix(8).lowercased())",
@@ -416,8 +494,18 @@ final class FirestoreManager: ObservableObject {
         return AttachmentItem(name: fileName, url: dlURL, type: type)
     }
 
-    // MARK: - Pull y Seed sobre Firestore REST v1
-    private func pullRemoteChanges(seedIfEmpty: Bool) async {
+    // MARK: - Pull con Barrera de Época (Anti-Rebote)
+    private func pullRemoteChanges(seedIfEmpty: Bool, ignoreCooldown: Bool) async {
+        if !ignoreCooldown {
+            if !pendingToggles.isEmpty || inFlightWrites > 0 {
+                return
+            }
+            if Date().timeIntervalSince(lastLocalMutationAt) < 1.6 {
+                return
+            }
+        }
+
+        let epochAtStart = mutationEpoch
         let start = Date()
         guard let token = await validIdToken(), let uid = currentUid else {
             isOnline = false
@@ -427,45 +515,57 @@ final class FirestoreManager: ObservableObject {
 
         let baseURL = "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
 
-        do {
-            // 1. Categorías
-            if let catsJSON = try? await getJSON(url: URL(string: "\(baseURL)/categories?pageSize=100")!, token: token),
-               let docs = catsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
-                let parsed = parseCategories(docs)
-                if !parsed.isEmpty {
-                    self.categories = parsed.sorted { $0.order < $1.order }
-                }
-            } else if seedIfEmpty {
-                await seedInitialData(uid: uid, token: token)
+        if let catsJSON = try? await getJSON(url: URL(string: "\(baseURL)/categories?pageSize=100")!, token: token),
+           let docs = catsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
+            let parsed = parseCategories(docs)
+            if !parsed.isEmpty, mutationEpoch == epochAtStart {
+                self.categories = parsed.sorted { $0.order < $1.order }
             }
-
-            // 2. Actividades
-            if let actsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activities?pageSize=200")!, token: token),
-               let docs = actsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
-                let parsed = parseActivities(docs)
-                if !parsed.isEmpty {
-                    self.activities = parsed.sorted { $0.order < $1.order }
-                }
-            }
-
-            // 3. Registros Mensuales
-            var latestOrigin = "Cloud"
-            if let logsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activity_logs?pageSize=24")!, token: token),
-               let docs = logsJSON["documents"] as? [[String: Any]] {
-                let (parsedLogs, origin) = parseMonthlyLogs(docs)
-                self.monthlyLogs = parsedLogs
-                if !origin.isEmpty {
-                    latestOrigin = origin
-                }
-            } else {
-                self.monthlyLogs = [:]
-            }
-
-            saveLocalSnapshot()
-            let ms = Int(Date().timeIntervalSince(start) * 1000)
-            self.isOnline = true
-            self.syncStatusText = "\(latestOrigin) · \(ms)ms"
+        } else if seedIfEmpty {
+            await seedInitialData(uid: uid, token: token)
         }
+
+        if let actsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activities?pageSize=200")!, token: token),
+           let docs = actsJSON["documents"] as? [[String: Any]], !docs.isEmpty {
+            let parsed = parseActivities(docs)
+            if !parsed.isEmpty, mutationEpoch == epochAtStart {
+                self.activities = parsed.sorted { $0.order < $1.order }
+            }
+        }
+
+        var latestOrigin = "iOS"
+        let logsJSON = try? await getJSON(url: URL(string: "\(baseURL)/activity_logs?pageSize=24")!, token: token)
+
+        // Barrera de Época: Si el usuario tocó algo mientras descargábamos, descartar el pull
+        guard mutationEpoch == epochAtStart && pendingToggles.isEmpty else {
+            return
+        }
+
+        if let docs = logsJSON?["documents"] as? [[String: Any]] {
+            var (parsedLogs, origin) = parseMonthlyLogs(docs)
+            for pending in pendingToggles.values {
+                var mLog = parsedLogs[pending.yearMonth] ?? MonthlyActivityLog(yearMonth: pending.yearMonth, days: [:], updatedAt: "")
+                var arr = mLog.days[pending.dayKey] ?? []
+                if pending.isCompleted && !arr.contains(pending.activityId) {
+                    arr.append(pending.activityId)
+                } else if !pending.isCompleted {
+                    arr.removeAll { $0 == pending.activityId }
+                }
+                mLog.days[pending.dayKey] = arr
+                parsedLogs[pending.yearMonth] = mLog
+            }
+            self.monthlyLogs = parsedLogs
+            if !origin.isEmpty {
+                latestOrigin = origin
+            }
+        } else {
+            self.monthlyLogs = [:]
+        }
+
+        saveLocalSnapshot()
+        let ms = Int(Date().timeIntervalSince(start) * 1000)
+        self.isOnline = true
+        self.syncStatusText = "\(latestOrigin) · \(ms)ms"
     }
 
     private func seedInitialData(uid: String, token: String) async {
@@ -579,7 +679,7 @@ final class FirestoreManager: ObservableObject {
 
     private func parseMonthlyLogs(_ docs: [[String: Any]]) -> ([String: MonthlyActivityLog], String) {
         var result: [String: MonthlyActivityLog] = [:]
-        var latestOrigin = "Cloud"
+        var latestOrigin = "iOS"
         var latestTime = ""
 
         for doc in docs {
@@ -587,7 +687,7 @@ final class FirestoreManager: ObservableObject {
             let docId = extractDocId(doc)
             let ym = stringField(f, "yearMonth", fallback: docId.replacingOccurrences(of: "logs_", with: "").replacingOccurrences(of: "_", with: "-"))
             let updatedAt = stringField(f, "updatedAt", fallback: "")
-            let origin = stringField(f, "lastModifiedBy", fallback: "Cloud")
+            let origin = stringField(f, "lastModifiedBy", fallback: "iOS")
 
             if updatedAt >= latestTime, !origin.isEmpty {
                 latestTime = updatedAt
@@ -636,7 +736,6 @@ final class FirestoreManager: ObservableObject {
         ((fields[key] as? [String: Any])?["booleanValue"] as? Bool) ?? fallback
     }
 
-    // MARK: - Helpers HTTP & Token Refresh
     private func validIdToken() async -> String? {
         if let token = currentIdToken, Date() < tokenExpiresAt {
             return token
@@ -702,14 +801,13 @@ final class FirestoreManager: ObservableObject {
         pollTask?.cancel()
         pollTask = Task { @MainActor in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
                 if Task.isCancelled { break }
-                await pullRemoteChanges(seedIfEmpty: false)
+                await pullRemoteChanges(seedIfEmpty: false, ignoreCooldown: false)
             }
         }
     }
 
-    // MARK: - Caché Local JSON
     private struct LocalSnapshotEnvelope: Codable {
         var config: UserConfig
         var categories: [CategoryItem]

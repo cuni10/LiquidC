@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.NetworkInformation;
@@ -7,6 +8,17 @@ using LiquidC.Windows.Core.Models;
 
 namespace LiquidC.Windows.Core.Services;
 
+/// <summary>
+/// Motor de sincronización Cloud Firestore con Algoritmo de Coalescencia de Mutaciones
+/// y Barrera de Época (Lamport/Mutation Epoch Guard + Write Debouncing):
+/// 
+/// - Cuando el usuario marca o desmarca muchas casillas rápidamente, las mutaciones se fusionan
+///   en un diccionario de estado deseado (_pendingToggles) y incrementan un contador monotónico (_mutationEpoch).
+/// - Se aplica una ventana de debounce de 350 ms para agrupar todos los toques rápidos en un único
+///   commit atómico hacia Firestore.
+/// - Ningún pull en segundo plano puede sobrescribir la interfaz si el _mutationEpoch cambió mientras
+///   viajaba la respuesta de red o si hay mutaciones pendientes de confirmar.
+/// </summary>
 public sealed class ResilientFirestoreWatcher : IDisposable
 {
     private readonly LocalCacheStore _cacheStore;
@@ -14,12 +26,26 @@ public sealed class ResilientFirestoreWatcher : IDisposable
     private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
     private readonly SemaphoreSlim _syncLock = new(1, 1);
 
+    // Estado del algoritmo de coalescencia y protección contra lecturas obsoletas (Anti-Rebote)
+    private readonly ConcurrentDictionary<string, PendingToggleEntry> _pendingToggles = new();
+    private long _mutationEpoch;
+    private int _inFlightWrites;
+    private DateTime _lastLocalMutationUtc = DateTime.MinValue;
+    private CancellationTokenSource? _debounceCts;
+
     private LocalDeviceSettings _settings = new();
     private PeriodicTimer? _pollTimer;
     private CancellationTokenSource? _cts;
 
     public event Action<LocalCacheSnapshot>? RemoteSnapshotUpdated;
-    public event Action<bool, string>? SyncTelemetryChanged; // (isOnline, shortStatus)
+    public event Action<bool, string>? SyncTelemetryChanged;
+
+    private sealed record PendingToggleEntry(
+        string YearMonth,
+        string DayKey,
+        string ActivityId,
+        bool IsCompleted,
+        long Epoch);
 
     public ResilientFirestoreWatcher(LocalCacheStore cacheStore, FirebaseAuthRestService authService)
     {
@@ -34,55 +60,80 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         _settings = settings;
         if (!_authService.IsAuthenticated || string.IsNullOrEmpty(_authService.CurrentUid))
         {
-            NotifyTelemetry(false, "Sin sesión");
+            NotifyTelemetry(false, "Offline");
             return;
         }
 
-        await PerformFullSyncCycleAsync(seedIfEmpty: true);
+        await PullRemoteChangesAsync(seedIfEmpty: true, ignoreCooldown: true);
         StartRealtimePollingLoop();
     }
 
     public void StopSync()
     {
+        _debounceCts?.Cancel();
         _cts?.Cancel();
         _pollTimer?.Dispose();
         _pollTimer = null;
-        NotifyTelemetry(false, "Sin sesión");
+        _pendingToggles.Clear();
+        NotifyTelemetry(false, "Offline");
+    }
+
+    /// <summary>
+    /// Registra un toggle de casilla con coalescencia en memoria (debounce de 350 ms)
+    /// y aumenta la época de mutación para bloquear lecturas en vuelo obsoletas.
+    /// </summary>
+    public void RegisterRapidToggle(string yearMonth, string dayKey, string activityId, bool isCompleted)
+    {
+        long newEpoch = Interlocked.Increment(ref _mutationEpoch);
+        _lastLocalMutationUtc = DateTime.UtcNow;
+
+        string compositeKey = $"{yearMonth}:{dayKey}:{activityId}";
+        _pendingToggles[compositeKey] = new PendingToggleEntry(yearMonth, dayKey, activityId, isCompleted, newEpoch);
+
+        // Reiniciar ventana de debounce (350 ms) para agrupar clics rápidos en un solo batch atómico
+        _debounceCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _debounceCts = cts;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(350, cts.Token);
+                await FlushCoalescedTogglesAsync();
+            }
+            catch (OperationCanceledException)
+            {
+                // Otro clic rápido llegó dentro de los 350 ms; se enviarán juntos en el siguiente pulso
+            }
+        });
     }
 
     public async Task EnqueueAndFlushMutationAsync(OfflineMutation mutation)
     {
+        Interlocked.Increment(ref _mutationEpoch);
+        _lastLocalMutationUtc = DateTime.UtcNow;
+
         await _cacheStore.EnqueueMutationAsync(mutation);
-        _ = Task.Run(async () =>
-        {
-            await FlushPendingMutationsAsync();
-            await PullRemoteChangesAsync(seedIfEmpty: false);
-        });
+        _ = Task.Run(FlushStructuralMutationsAsync);
     }
 
     public async Task ForceSyncNowAsync()
     {
         if (!_authService.IsAuthenticated) return;
-        await PerformFullSyncCycleAsync(seedIfEmpty: true);
+        await FlushCoalescedTogglesAsync();
+        await FlushStructuralMutationsAsync();
+        await PullRemoteChangesAsync(seedIfEmpty: true, ignoreCooldown: true);
     }
 
-    private async Task PerformFullSyncCycleAsync(bool seedIfEmpty)
+    private async Task FlushCoalescedTogglesAsync()
     {
-        await FlushPendingMutationsAsync();
-        await PullRemoteChangesAsync(seedIfEmpty);
-    }
+        if (_pendingToggles.IsEmpty) return;
 
-    public async Task FlushPendingMutationsAsync()
-    {
+        Interlocked.Increment(ref _inFlightWrites);
         await _syncLock.WaitAsync();
         try
         {
-            List<OfflineMutation> queue = await _cacheStore.LoadMutationsAsync();
-            if (queue.Count == 0)
-            {
-                return;
-            }
-
             string? token = await _authService.GetValidIdTokenAsync(_settings, _cacheStore);
             string? uid = _authService.CurrentUid;
             if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(uid))
@@ -91,14 +142,144 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 return;
             }
 
+            // Tomar snapshot de los toggles acumulados hasta este instante
+            var batchEntries = _pendingToggles.ToArray();
+            if (batchEntries.Length == 0) return;
+
             string projectId = FirebaseAuthRestService.DefaultProjectId;
+            string baseDocs = $"projects/{projectId}/databases/(default)/documents/users/{uid}";
+            string commitUrl = $"https://firestore.googleapis.com/v1/projects/{projectId}/databases/(default)/documents:commit";
+
+            // Agrupar por mes y día para enviar un único documento de transformación por mes
+            foreach (var monthGroup in batchEntries.GroupBy(kvp => kvp.Value.YearMonth))
+            {
+                string ym = monthGroup.Key;
+                string logDocId = $"logs_{ym.Replace('-', '_')}";
+                string logDocName = $"{baseDocs}/activity_logs/{logDocId}";
+
+                var transforms = new List<object>();
+
+                foreach (var dayGroup in monthGroup.GroupBy(x => x.Value.DayKey))
+                {
+                    string dayKey = dayGroup.Key;
+                    string[] toAdd = dayGroup.Where(x => x.Value.IsCompleted).Select(x => x.Value.ActivityId).Distinct().ToArray();
+                    string[] toRemove = dayGroup.Where(x => !x.Value.IsCompleted).Select(x => x.Value.ActivityId).Distinct().ToArray();
+
+                    if (toAdd.Length > 0)
+                    {
+                        transforms.Add(new Dictionary<string, object>
+                        {
+                            ["fieldPath"] = $"days.`{dayKey}`",
+                            ["appendMissingElements"] = new
+                            {
+                                values = toAdd.Select(id => new { stringValue = id }).ToArray()
+                            }
+                        });
+                    }
+
+                    if (toRemove.Length > 0)
+                    {
+                        transforms.Add(new Dictionary<string, object>
+                        {
+                            ["fieldPath"] = $"days.`{dayKey}`",
+                            ["removeAllFromArray"] = new
+                            {
+                                values = toRemove.Select(id => new { stringValue = id }).ToArray()
+                            }
+                        });
+                    }
+                }
+
+                if (transforms.Count > 0)
+                {
+                    var commitPayload = new
+                    {
+                        writes = new object[]
+                        {
+                            new
+                            {
+                                update = new
+                                {
+                                    name = logDocName,
+                                    fields = new Dictionary<string, object>
+                                    {
+                                        ["yearMonth"] = new { stringValue = ym },
+                                        ["lastModifiedBy"] = new { stringValue = "PC" },
+                                        ["updatedAt"] = new { stringValue = DateTime.UtcNow.ToString("O") }
+                                    }
+                                },
+                                updateMask = new
+                                {
+                                    fieldPaths = new[] { "yearMonth", "lastModifiedBy", "updatedAt" }
+                                },
+                                updateTransforms = transforms
+                            }
+                        }
+                    };
+
+                    var sw = Stopwatch.StartNew();
+                    await SendPostJsonAsync(commitUrl, token, commitPayload);
+                    sw.Stop();
+                    NotifyTelemetry(true, $"PC · {sw.ElapsedMilliseconds}ms");
+                }
+
+                // Limpiar únicamente las entradas cuya época no haya sido superada por un clic aún más nuevo
+                foreach (var kvp in monthGroup)
+                {
+                    if (_pendingToggles.TryGetValue(kvp.Key, out var current) && current.Epoch == kvp.Value.Epoch)
+                    {
+                        _pendingToggles.TryRemove(kvp.Key, out _);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            NotifyTelemetry(false, "Offline");
+        }
+        finally
+        {
+            _syncLock.Release();
+            Interlocked.Decrement(ref _inFlightWrites);
+        }
+    }
+
+    public async Task FlushStructuralMutationsAsync()
+    {
+        Interlocked.Increment(ref _inFlightWrites);
+        await _syncLock.WaitAsync();
+        try
+        {
+            List<OfflineMutation> queue = await _cacheStore.LoadMutationsAsync();
+            if (queue.Count == 0) return;
+
+            string? token = await _authService.GetValidIdTokenAsync(_settings, _cacheStore);
+            string? uid = _authService.CurrentUid;
+            if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(uid))
+            {
+                return;
+            }
+
+            string projectId = FirebaseAuthRestService.DefaultProjectId;
+            string baseDocs = $"projects/{projectId}/databases/(default)/documents/users/{uid}";
             var remaining = new List<OfflineMutation>();
 
             foreach (OfflineMutation item in queue)
             {
                 try
                 {
-                    await ExecuteMutationRestAsync(projectId, uid, token, item);
+                    switch (item.Type)
+                    {
+                        case MutationType.UpsertActivity when item.ActivityPayload is not null:
+                            await UpsertActivityDocumentAsync(baseDocs, token, item.ActivityPayload);
+                            break;
+                        case MutationType.UpsertCategory when item.CategoryPayload is not null:
+                            await UpsertCategoryDocumentAsync(baseDocs, token, item.CategoryPayload);
+                            break;
+                        case MutationType.UpdateConfig when item.ConfigPayload is not null:
+                            await UpsertConfigDocumentAsync(baseDocs, token, item.ConfigPayload);
+                            break;
+                    }
                 }
                 catch
                 {
@@ -111,91 +292,37 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         finally
         {
             _syncLock.Release();
+            Interlocked.Decrement(ref _inFlightWrites);
         }
     }
 
-    private async Task ExecuteMutationRestAsync(string projectId, string uid, string token, OfflineMutation mutation)
+    private async Task PullRemoteChangesAsync(bool seedIfEmpty, bool ignoreCooldown)
     {
-        string baseDocs = $"projects/{projectId}/databases/(default)/documents/users/{uid}";
-        string commitUrl = $"https://firestore.googleapis.com/v1/projects/{projectId}/databases/(default)/documents:commit";
-
-        switch (mutation.Type)
+        // Barrera Anti-Rebote: No hacer pull mientras el usuario está cliqueando activamente o hay escrituras en vuelo
+        if (!ignoreCooldown)
         {
-            case MutationType.ToggleDayActivity:
-                if (string.IsNullOrEmpty(mutation.YearMonth) ||
-                    string.IsNullOrEmpty(mutation.DayKey) ||
-                    string.IsNullOrEmpty(mutation.ActivityId))
-                {
-                    return;
-                }
+            if (!_pendingToggles.IsEmpty || Volatile.Read(ref _inFlightWrites) > 0)
+            {
+                return;
+            }
 
-                string logDocId = $"logs_{mutation.YearMonth.Replace('-', '_')}";
-                string logDocName = $"{baseDocs}/activity_logs/{logDocId}";
-                string transformType = mutation.IsCompleted ? "appendMissingElements" : "removeAllFromArray";
-
-                var commitPayload = new
-                {
-                    writes = new object[]
-                    {
-                        new
-                        {
-                            update = new
-                            {
-                                name = logDocName,
-                                fields = new Dictionary<string, object>
-                                {
-                                    ["yearMonth"] = new { stringValue = mutation.YearMonth },
-                                    ["lastModifiedBy"] = new { stringValue = "PC" },
-                                    ["updatedAt"] = new { stringValue = DateTime.UtcNow.ToString("O") }
-                                }
-                            },
-                            updateMask = new
-                            {
-                                fieldPaths = new[] { "yearMonth", "lastModifiedBy", "updatedAt" }
-                            },
-                            updateTransforms = new object[]
-                            {
-                                new Dictionary<string, object>
-                                {
-                                    ["fieldPath"] = $"days.`{mutation.DayKey}`",
-                                    [transformType] = new
-                                    {
-                                        values = new[]
-                                        {
-                                            new { stringValue = mutation.ActivityId }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                };
-
-                await SendPostJsonAsync(commitUrl, token, commitPayload);
-                break;
-
-            case MutationType.UpsertActivity:
-                if (mutation.ActivityPayload is null) return;
-                await UpsertActivityDocumentAsync(baseDocs, token, mutation.ActivityPayload);
-                break;
-
-            case MutationType.UpsertCategory:
-                if (mutation.CategoryPayload is null) return;
-                await UpsertCategoryDocumentAsync(baseDocs, token, mutation.CategoryPayload);
-                break;
-
-            case MutationType.UpdateConfig:
-                if (mutation.ConfigPayload is null) return;
-                await UpsertConfigDocumentAsync(baseDocs, token, mutation.ConfigPayload);
-                break;
+            if ((DateTime.UtcNow - _lastLocalMutationUtc).TotalMilliseconds < 1600)
+            {
+                return;
+            }
         }
-    }
 
-    private async Task PullRemoteChangesAsync(bool seedIfEmpty)
-    {
+        long epochAtStart = Interlocked.Read(ref _mutationEpoch);
         var sw = Stopwatch.StartNew();
+
+        await _syncLock.WaitAsync();
         try
         {
+            if (Interlocked.Read(ref _mutationEpoch) != epochAtStart)
+            {
+                return;
+            }
+
             string? token = await _authService.GetValidIdTokenAsync(_settings, _cacheStore);
             string? uid = _authService.CurrentUid;
             if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(uid))
@@ -233,8 +360,15 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 }
             }
 
-            string lastOrigin = "Cloud";
+            string lastOrigin = "PC";
             using JsonDocument? logsJson = await GetJsonDocumentAsync($"{baseUrl}/activity_logs?pageSize=24", token);
+
+            // Verificar nuevamente la barrera de época antes de tocar los logs en memoria
+            if (Interlocked.Read(ref _mutationEpoch) != epochAtStart || !_pendingToggles.IsEmpty)
+            {
+                return;
+            }
+
             if (logsJson is not null && logsJson.RootElement.TryGetProperty("documents", out JsonElement logDocs))
             {
                 var (parsedLogs, latestModifiedBy) = ParseMonthlyLogs(logDocs);
@@ -249,6 +383,29 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                 snapshot.MonthlyLogs.Clear();
             }
 
+            // Re-aplicar cualquier cambio pendiente en memoria como capa protectora adicional
+            foreach (var pending in _pendingToggles.Values)
+            {
+                if (!snapshot.MonthlyLogs.TryGetValue(pending.YearMonth, out var mLog))
+                {
+                    mLog = new MonthlyActivityLog { YearMonth = pending.YearMonth };
+                    snapshot.MonthlyLogs[pending.YearMonth] = mLog;
+                }
+                if (!mLog.Days.TryGetValue(pending.DayKey, out var dList))
+                {
+                    dList = [];
+                    mLog.Days[pending.DayKey] = dList;
+                }
+                if (pending.IsCompleted && !dList.Contains(pending.ActivityId))
+                {
+                    dList.Add(pending.ActivityId);
+                }
+                else if (!pending.IsCompleted)
+                {
+                    dList.Remove(pending.ActivityId);
+                }
+            }
+
             await _cacheStore.SaveSnapshotAsync(snapshot);
             RemoteSnapshotUpdated?.Invoke(snapshot);
 
@@ -258,6 +415,10 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         catch
         {
             NotifyTelemetry(false, "Offline");
+        }
+        finally
+        {
+            _syncLock.Release();
         }
     }
 
@@ -412,7 +573,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
     private static (Dictionary<string, MonthlyActivityLog> Logs, string LatestModifiedBy) ParseMonthlyLogs(JsonElement docsArray)
     {
         var result = new Dictionary<string, MonthlyActivityLog>();
-        string latestOrigin = "Cloud";
+        string latestOrigin = "PC";
         string latestTimestamp = "";
 
         foreach (JsonElement doc in docsArray.EnumerateArray())
@@ -421,7 +582,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             string docId = ExtractDocId(doc);
             string ym = GetString(f, "yearMonth", docId.Replace("logs_", "").Replace('_', '-'));
             string updatedAt = GetString(f, "updatedAt", "");
-            string modifiedBy = GetString(f, "lastModifiedBy", "Cloud");
+            string modifiedBy = GetString(f, "lastModifiedBy", "PC");
 
             if (string.CompareOrdinal(updatedAt, latestTimestamp) >= 0 && !string.IsNullOrEmpty(modifiedBy))
             {
@@ -538,7 +699,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
     {
         _cts?.Cancel();
         _cts = new CancellationTokenSource();
-        _pollTimer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        _pollTimer = new PeriodicTimer(TimeSpan.FromSeconds(4));
 
         _ = Task.Run(async () =>
         {
@@ -546,7 +707,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             {
                 while (await _pollTimer.WaitForNextTickAsync(_cts.Token))
                 {
-                    await PerformFullSyncCycleAsync(seedIfEmpty: false);
+                    await PullRemoteChangesAsync(seedIfEmpty: false, ignoreCooldown: false);
                 }
             }
             catch (OperationCanceledException)
@@ -561,8 +722,10 @@ public sealed class ResilientFirestoreWatcher : IDisposable
         {
             _ = Task.Run(async () =>
             {
-                await Task.Delay(1000);
-                await PerformFullSyncCycleAsync(seedIfEmpty: false);
+                await Task.Delay(1200);
+                await FlushCoalescedTogglesAsync();
+                await FlushStructuralMutationsAsync();
+                await PullRemoteChangesAsync(seedIfEmpty: false, ignoreCooldown: false);
             });
         }
     }
@@ -573,6 +736,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
     public void Dispose()
     {
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        _debounceCts?.Cancel();
         _cts?.Cancel();
         _pollTimer?.Dispose();
     }

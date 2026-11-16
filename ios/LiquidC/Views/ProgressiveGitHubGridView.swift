@@ -14,31 +14,39 @@ struct ProgressiveGitHubGridView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     Circle()
                         .fill(store.isOnline ? Color.neonLime : Color.orange)
-                        .frame(width: 6, height: 6)
+                        .frame(width: 8, height: 8)
                     Text(store.syncStatusText)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(Color.onSurfaceVariant)
                 }
 
                 Spacer()
 
-                if store.activeCategoryFilterId != nil {
-                    Button {
-                        withAnimation(.snappy) {
-                            store.toggleCategoryFilter(nil)
+                HStack(spacing: 6) {
+                    if store.activeCategoryFilterId != nil {
+                        Button {
+                            withAnimation(.snappy) {
+                                store.toggleCategoryFilter(nil)
+                            }
+                        } label: {
+                            SolarIcon(kind: .closeCircle, size: 15, color: .neonLime)
+                                .frame(width: 32, height: 32)
+                                .background(Color.white.opacity(0.06), in: Circle())
+                                .overlay(Circle().stroke(Color.outlineVariantStroke, lineWidth: 1))
                         }
-                    } label: {
-                        SolarIcon(kind: .closeCircle, size: 15, color: .neonLime)
                     }
-                }
 
-                Button {
-                    store.forceSyncNow()
-                } label: {
-                    SolarIcon(kind: .refresh, size: 14, color: .white.opacity(0.65))
+                    Button {
+                        store.forceSyncNow()
+                    } label: {
+                        SolarIcon(kind: .refresh, size: 15, color: .onSurfaceVariant)
+                            .frame(width: 32, height: 32)
+                            .background(Color.white.opacity(0.06), in: Circle())
+                            .overlay(Circle().stroke(Color.outlineVariantStroke, lineWidth: 1))
+                    }
                 }
             }
 
@@ -56,10 +64,10 @@ struct ProgressiveGitHubGridView: View {
             }
         }
         .padding(16)
-        .background(Color.liquidCardSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Color.liquidCardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.outlineVariantStroke, lineWidth: 1)
         )
     }
 
@@ -86,8 +94,8 @@ struct ProgressiveGitHubGridView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .stroke(
-                            isSelected ? Color.neonLime : Color.white.opacity(isFuture ? 0.03 : 0.07),
-                            lineWidth: isSelected ? 1.5 : 0.8
+                            isSelected ? Color.neonLime : Color.clear,
+                            lineWidth: isSelected ? 1.5 : 0
                         )
                 )
         }
@@ -97,11 +105,11 @@ struct ProgressiveGitHubGridView: View {
 
     private func neonCellColor(for count: Int, isFuture: Bool) -> Color {
         if isFuture {
-            return Color.white.opacity(0.03)
+            return Color.surfaceContainerHigh.opacity(0.45)
         }
         switch count {
         case ...0:
-            return Color(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 26.0 / 255.0)
+            return Color.surfaceContainerHigh
         case 1:
             return Color.neonLime.opacity(0.30)
         case 2:

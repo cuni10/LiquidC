@@ -38,7 +38,7 @@ public sealed partial class MainWindow : Window
             SystemBackdrop = new DesktopAcrylicBackdrop();
         }
 
-        ResizeWindow(width: 1260, height: 760);
+        ResizeWindow(width: 1260, height: 800);
     }
 
     private async Task InitializeViewModelAndWallpaperAsync()
@@ -156,13 +156,19 @@ public sealed partial class MainWindow : Window
     }
 
     private async void OnNewActivityClick(object sender, RoutedEventArgs e)
-        => await ShowActivityEditorDialogAsync(existing: null);
+        => await ShowActivityEditorDialogAsync(existing: null, preselectedCategoryId: null);
+
+    private async void OnAddActivityInCategoryClick(object sender, RoutedEventArgs e)
+    {
+        string? categoryId = (sender as Button)?.Tag as string;
+        await ShowActivityEditorDialogAsync(existing: null, preselectedCategoryId: categoryId);
+    }
 
     private async void OnEditActivityClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ActivityItem activity })
         {
-            await ShowActivityEditorDialogAsync(existing: activity);
+            await ShowActivityEditorDialogAsync(existing: activity, preselectedCategoryId: activity.CategoryId);
         }
     }
 
@@ -213,7 +219,7 @@ public sealed partial class MainWindow : Window
         await dialog.ShowAsync();
     }
 
-    private async Task ShowActivityEditorDialogAsync(ActivityItem? existing)
+    private async Task ShowActivityEditorDialogAsync(ActivityItem? existing, string? preselectedCategoryId)
     {
         var nameBox = new TextBox
         {
@@ -227,7 +233,7 @@ public sealed partial class MainWindow : Window
             ItemsSource = ViewModel.AllCategories.Where(c => !c.IsArchived).ToList(),
             DisplayMemberPath = "Name",
             SelectedValuePath = "Id",
-            SelectedValue = existing?.CategoryId ?? ViewModel.AllCategories.FirstOrDefault()?.Id
+            SelectedValue = existing?.CategoryId ?? preselectedCategoryId ?? ViewModel.AllCategories.FirstOrDefault()?.Id
         };
 
         var newCatPanel = new Grid { ColumnSpacing = 8 };
@@ -335,6 +341,7 @@ public sealed partial class MainWindow : Window
         if (result == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(nameBox.Text))
         {
             string selectedCatId = categoryCombo.SelectedValue?.ToString()
+                ?? preselectedCategoryId
                 ?? ViewModel.AllCategories.FirstOrDefault()?.Id
                 ?? "cat_fisica";
 

@@ -1,18 +1,18 @@
 import Foundation
 import SwiftUI
 
-// MARK: - Paleta Oficial LiquidC (#000000 / #08080A + #ccff11)
+// MARK: - Tokens de Diseño PulseHabits + Liquid Glass
 extension Color {
-    static let liquidBlack = Color(red: 0.0, green: 0.0, blue: 0.0)
-    static let liquidDeepSurface = Color(red: 8.0 / 255.0, green: 8.0 / 255.0, blue: 10.0 / 255.0)
-    static let liquidCardSurface = Color(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 19.0 / 255.0).opacity(0.86)
-    /// Color de acento exclusivo verde-lima fluorescente (#ccff11)
-    static let neonLime = Color(red: 204.0 / 255.0, green: 1.0, blue: 17.0 / 255.0)
+    static let liquidBlack = Color(red: 13.0 / 255.0, green: 14.0 / 255.0, blue: 18.0 / 255.0) // #0D0E12 surface
+    static let liquidDeepSurface = Color(red: 18.0 / 255.0, green: 19.0 / 255.0, blue: 24.0 / 255.0) // #121318 surface-container-low
+    static let liquidCardSurface = Color(red: 22.0 / 255.0, green: 24.0 / 255.0, blue: 30.0 / 255.0).opacity(0.92) // #16181E surface-container
+    static let surfaceContainerHigh = Color(red: 30.0 / 255.0, green: 33.0 / 255.0, blue: 41.0 / 255.0) // #1E2129 surface-container-high
+    static let onSurface = Color(red: 242.0 / 255.0, green: 244.0 / 255.0, blue: 247.0 / 255.0) // #F2F4F7
+    static let onSurfaceVariant = Color(red: 148.0 / 255.0, green: 153.0 / 255.0, blue: 166.0 / 255.0) // #9499A6
+    static let outlineStroke = Color(red: 52.0 / 255.0, green: 56.0 / 255.0, blue: 68.0 / 255.0) // #343844
+    static let outlineVariantStroke = Color(red: 35.0 / 255.0, green: 38.0 / 255.0, blue: 47.0 / 255.0) // #23262F
+    static let neonLime = Color(red: 184.0 / 255.0, green: 245.0 / 255.0, blue: 0.0 / 255.0) // #B8F500 primary
 }
-
-// MARK: - Modelos de Dominio Puros (Swift 6 Strict Concurrency: Sendable + Codable)
-// Nota de arquitectura: Se evita @DocumentID para garantizar conformidad 100% Sendable en Swift 6
-// y compatibilidad 1:1 con el serializador JSON de C# en Windows 11.
 
 struct UserConfig: Codable, Sendable, Equatable {
     var firstUseDate: String
@@ -32,7 +32,7 @@ struct AttachmentItem: Codable, Sendable, Identifiable, Equatable {
     var id: String { url }
     var name: String
     var url: String
-    var type: String // "pdf" | "image"
+    var type: String
 }
 
 struct ActivityItem: Codable, Sendable, Identifiable, Equatable {
@@ -58,7 +58,6 @@ struct MonthlyActivityLog: Codable, Sendable, Equatable {
     var updatedAt: String
 }
 
-// MARK: - Semilla Inicial Integrada (3 Categorías y 9 Actividades)
 enum InitialSeedData {
     static let defaultCategories: [CategoryItem] = [
         CategoryItem(id: "cat_fisica", name: "Actividad Física", order: 1, isArchived: false, createdAt: "2026-11-15T20:00:00Z"),

@@ -10,30 +10,54 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- Paleta Oficial LiquidC: Base Negra #000000/#08080A + Acento #ccff11 -->
-            <Color x:Key="LiquidBlackColor">#FF000000</Color>
-            <Color x:Key="LiquidDeepSurfaceColor">#FF08080A</Color>
-            <Color x:Key="LiquidCardSurfaceColor">#D90E0E13</Color>
-            <Color x:Key="NeonLimeColor">#FFCCFF11</Color>
+            <!-- Tokens de Diseño PulseHabits + Liquid Glass -->
+            <Color x:Key="SurfaceColor">#FF0D0E12</Color>
+            <Color x:Key="SurfaceContainerLowColor">#FF121318</Color>
+            <Color x:Key="SurfaceContainerColor">#E816181E</Color>
+            <Color x:Key="SurfaceContainerHighColor">#FF1E2129</Color>
+            <Color x:Key="OnSurfaceColor">#FFF2F4F7</Color>
+            <Color x:Key="OnSurfaceVariantColor">#FF9499A6</Color>
+            <Color x:Key="OutlineColor">#FF343844</Color>
+            <Color x:Key="OutlineVariantColor">#FF23262F</Color>
+            <Color x:Key="NeonLimeColor">#FFB8F500</Color>
 
-            <SolidColorBrush x:Key="LiquidBlackBrush" Color="{StaticResource LiquidBlackColor}" />
-            <SolidColorBrush x:Key="LiquidDeepSurfaceBrush" Color="{StaticResource LiquidDeepSurfaceColor}" />
-            <SolidColorBrush x:Key="LiquidCardSurfaceBrush" Color="{StaticResource LiquidCardSurfaceColor}" />
+            <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
+            <SolidColorBrush x:Key="SurfaceContainerLowBrush" Color="{StaticResource SurfaceContainerLowColor}" />
+            <SolidColorBrush x:Key="SurfaceContainerBrush" Color="{StaticResource SurfaceContainerColor}" />
+            <SolidColorBrush x:Key="SurfaceContainerHighBrush" Color="{StaticResource SurfaceContainerHighColor}" />
+            <SolidColorBrush x:Key="OnSurfaceBrush" Color="{StaticResource OnSurfaceColor}" />
+            <SolidColorBrush x:Key="OnSurfaceVariantBrush" Color="{StaticResource OnSurfaceVariantColor}" />
+            <SolidColorBrush x:Key="OutlineBrush" Color="{StaticResource OutlineColor}" />
+            <SolidColorBrush x:Key="OutlineVariantBrush" Color="{StaticResource OutlineVariantColor}" />
             <SolidColorBrush x:Key="NeonLimeBrush" Color="{StaticResource NeonLimeColor}" />
 
-            <!-- Borde especular diagonal estilo Liquid Glass para la Barra Superior Fija -->
-            <LinearGradientBrush x:Key="LiquidGlassSpecularBorderBrush" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#66FFFFFF" Offset="0.0" />
-                <GradientStop Color="#22CCFF11" Offset="0.45" />
-                <GradientStop Color="#14FFFFFF" Offset="1.0" />
+            <!-- .liquid-glass: Gradiente translúcido vertical con Acrílico In-App y borde especular -->
+            <AcrylicBrush x:Key="LiquidGlassHeaderAcrylicBrush"
+                          TintColor="#FF121318"
+                          TintOpacity="0.52"
+                          TintLuminosityOpacity="0.84"
+                          FallbackColor="#FF16181E" />
+
+            <LinearGradientBrush x:Key="LiquidGlassButtonBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#1AFFFFFF" Offset="0.0" />
+                <GradientStop Color="#08FFFFFF" Offset="1.0" />
             </LinearGradientBrush>
 
-            <!-- Acrylic In-App Protagonista (refracta las tarjetas y la grilla al hacer scroll debajo) -->
-            <AcrylicBrush x:Key="LiquidGlassHeaderAcrylicBrush"
-                          TintColor="#FF08080A"
-                          TintOpacity="0.48"
-                          TintLuminosityOpacity="0.82"
-                          FallbackColor="#FF101015" />
+            <LinearGradientBrush x:Key="LiquidGlassSpecularBorderBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#38FFFFFF" Offset="0.0" />
+                <GradientStop Color="#FF23262F" Offset="1.0" />
+            </LinearGradientBrush>
+
+            <!-- .liquid-glass-primary: Gradiente translúcido verde-lima con borde especular primario -->
+            <LinearGradientBrush x:Key="LiquidGlassPrimaryBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#3DB8F500" Offset="0.0" />
+                <GradientStop Color="#1AB8F500" Offset="1.0" />
+            </LinearGradientBrush>
+
+            <LinearGradientBrush x:Key="LiquidGlassPrimaryBorderBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#7AB8F500" Offset="0.0" />
+                <GradientStop Color="#40B8F500" Offset="1.0" />
+            </LinearGradientBrush>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
