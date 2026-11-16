@@ -1,0 +1,34 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vs/
+.vscode/
+*.suo
+*.user
+
+# .NET / WinUI 3
+windows/**/bin/
+windows/**/obj/
+windows/**/Publish/
+windows/**/*.aps
+*.nupkg
+
+# iOS / Xcode / XcodeGen
+ios/*.xcodeproj/project.xcworkspace/
+ios/*.xcodeproj/xcuserdata/
+ios/DerivedData/
+ios/build/
+ios/Payload/
+ios/*.ipa
+
+# Firebase & Secrets (local overrides)
+**/GoogleService-Info.plist
+**/firebase-config.local.json
+.firebase/
+firebase-debug.log
+firestore-debug.log
+
+# Node / MCP Server
+mcp-server/node_modules/
+mcp-server/dist/
+mcp-server/.env

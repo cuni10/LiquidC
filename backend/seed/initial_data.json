@@ -1,0 +1,140 @@
+{
+  "config": {
+    "firstUseDate": "2026-11-15",
+    "dayRolloverHour": 4,
+    "updatedAt": "2026-11-15T20:00:00Z"
+  },
+  "categories": [
+    {
+      "id": "cat_fisica",
+      "name": "Actividad Física",
+      "order": 1,
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z"
+    },
+    {
+      "id": "cat_pc",
+      "name": "PC / Creación y Desarrollo",
+      "order": 2,
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z"
+    },
+    {
+      "id": "cat_estudio",
+      "name": "Estudio",
+      "order": 3,
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z"
+    }
+  ],
+  "activities": [
+    {
+      "id": "act_movilidad",
+      "categoryId": "cat_fisica",
+      "name": "Rutina de movilidad",
+      "order": 1,
+      "hasDetail": true,
+      "markdownContent": "# Rutina de Movilidad Articular y Descompresión (12 - 15 min)\n\n> **Objetivo:** Descomprimir columna, abrir caderas y activar cintura escapular tras horas de escritorio / programación.\n\n## 1. Columna y Cuello (3 min)\n* **Respiración diafragmática + retracción cervical:** 8 repeticiones lentas.\n* **Gato - Camello (Cat-Cow):** 12 repeticiones fluidas enfocadas en extensión torácica.\n* **Rotación torácica en cuadrupedia (Thread the Needle):** 8 repeticiones por lado (mantener 3 seg al final).\n\n## 2. Caderas y Tren Inferior (6 min)\n* **Transiciones 90/90 de cadera:** 10 transiciones controladas sin apoyar manos si es posible.\n* **Estocada profunda con apertura (World's Greatest Stretch):** 6 por pierna.\n* **Sentadilla profunda isométrica (Asian Squat):** Acumular **90 segundos** movilizando tobillos y abriendo rodillas con los codos.\n\n## 3. Hombros y Muñecas (4 min)\n* **CARs de hombro (Rotaciones articulares controladas):** 5 círculos lentos por brazo hacia adelante y atrás.\n* **Estiramiento y carga progresiva de muñecas en el suelo:** 45 segundos dorso + 45 segundos palma.\n* **Colgado pasivo en barra (Dead Hang)** *(opcional)*: 45 - 60 segundos para descomprimir vértebras.",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    },
+    {
+      "id": "act_ejercicio_casa",
+      "categoryId": "cat_fisica",
+      "name": "Rutina de ejercicio en casa",
+      "order": 2,
+      "hasDetail": true,
+      "markdownContent": "# Rutina de Ejercicio en Casa — Fuerza & Control Corporal\n\n> **Formato:** 3 a 4 vueltas en circuito o por bloques. Descanso de 60-90 seg entre bloques.\n\n## Bloque A: Empuje y Tracción Superior\n1. **Flexiones de brazos (Push-ups) con tempo 3-1-1:** `12 a 15 reps` *(3 seg bajada, 1 seg pausa abajo, subida explosiva)*.\n2. **Dominadas / Remo invertido en barra o anillas:** `8 a 12 reps` controlando la retracción escapular.\n3. **Fondos o Pike Push-ups (Hombros):** `8 a 10 reps`.\n\n## Bloque B: Piernas y Potencia Unilateral\n1. **Sentadilla Búlgara (Bulgarian Split Squat):** `10 reps por pierna`.\n2. **Puente de glúteo unilateral / Hip Thrust a una pierna:** `12 reps por pierna` (2 seg isométrico arriba).\n3. **Elevación de gemelos lenta en escalón:** `15 a 20 reps`.\n\n## Bloque C: Core y Estabilidad\n1. **Hollow Body Hold (Plancha gimnástica):** `40 seg`.\n2. **Plancha lateral dinámica:** `30 seg por lado`.\n3. **Elevaciones de piernas o rodillas al pecho:** `12 reps`.",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    },
+    {
+      "id": "act_correr",
+      "categoryId": "cat_fisica",
+      "name": "Salir a correr",
+      "order": 3,
+      "hasDetail": false,
+      "markdownContent": "",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    },
+    {
+      "id": "act_programacion",
+      "categoryId": "cat_pc",
+      "name": "Programación / Desarrollo de aplicaciones",
+      "order": 1,
+      "hasDetail": false,
+      "markdownContent": "",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    },
+    {
+      "id": "act_edicion_video",
+      "categoryId": "cat_pc",
+      "name": "Edición de videos",
+      "order": 2,
+      "hasDetail": false,
+      "markdownContent": "",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    },
+    {
+      "id": "act_streaming",
+      "categoryId": "cat_pc",
+      "name": "Streaming",
+      "order": 3,
+      "hasDetail": false,
+      "markdownContent": "",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    },
+    {
+      "id": "act_ingles",
+      "categoryId": "cat_estudio",
+      "name": "Inglés",
+      "order": 1,
+      "hasDetail": false,
+      "markdownContent": "",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    },
+    {
+      "id": "act_ia",
+      "categoryId": "cat_estudio",
+      "name": "Inteligencia Artificial",
+      "order": 2,
+      "hasDetail": false,
+      "markdownContent": "",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    },
+    {
+      "id": "act_paradigmas",
+      "categoryId": "cat_estudio",
+      "name": "Paradigmas de programación",
+      "order": 3,
+      "hasDetail": false,
+      "markdownContent": "",
+      "attachments": [],
+      "isArchived": false,
+      "createdAt": "2026-11-15T20:00:00Z",
+      "archivedAt": null
+    }
+  ]
+}

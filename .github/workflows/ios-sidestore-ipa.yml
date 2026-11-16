@@ -1,0 +1,72 @@
+name: iOS 26 LiquidC (.ipa for SideStore)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-sidestore-ipa.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build Unsigned .ipa with Xcode 26 + SPM Firebase 13.2.0
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26
+        run: |
+          XCODE26=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE26" ]; then
+            sudo xcode-select -s "$XCODE26/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Inject GoogleService-Info.plist from GitHub Secret (if configured)
+        env:
+          GOOGLE_SERVICE_INFO_PLIST: ${{ secrets.IOS_GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          if [ -n "$GOOGLE_SERVICE_INFO_PLIST" ]; then
+            echo "$GOOGLE_SERVICE_INFO_PLIST" > ios/LiquidC/GoogleService-Info.plist
+          fi
+
+      - name: Generate Xcode Project via XcodeGen
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Resolve Swift Package Manager Dependencies (Firebase v13.2.0)
+        working-directory: ios
+        run: xcodebuild -resolvePackageDependencies -project LiquidC.xcodeproj -scheme LiquidC
+
+      - name: Build App Bundle for iOS Device (Unsigned for SideStore)
+        working-directory: ios
+        run: |
+          xcodebuild build \
+            -project LiquidC.xcodeproj \
+            -scheme LiquidC \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package Payload into LiquidC.ipa
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -r DerivedData/Build/Products/Release-iphoneos/LiquidC.app Payload/
+          zip -r9 LiquidC.ipa Payload
+
+      - name: Upload LiquidC.ipa Artifact for SideStore
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidC-iOS26-SideStore-IPA
+          path: ios/LiquidC.ipa
+          retention-days: 30

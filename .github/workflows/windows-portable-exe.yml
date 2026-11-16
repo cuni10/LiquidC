@@ -1,0 +1,44 @@
+name: Windows 11 LiquidC (Portable Unpackaged .exe)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'windows/**'
+      - 'backend/seed/**'
+      - '.github/workflows/windows-portable-exe.yml'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Self-Contained WinUI 3 Portable .exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          dotnet-quality: 'ga'
+
+      - name: Publish Unpackaged Self-Contained x64 Executable
+        working-directory: windows/LiquidC.Windows
+        run: |
+          dotnet publish LiquidC.Windows.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:Platform=x64 `
+            -p:WindowsPackageType=None `
+            -p:WindowsAppSDKSelfContained=true `
+            -o Publish/win-x64
+
+      - name: Upload Portable Windows Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidC-Windows11-Portable-x64
+          path: windows/LiquidC.Windows/Publish/win-x64
+          retention-days: 30
