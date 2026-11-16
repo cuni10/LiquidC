@@ -22,6 +22,9 @@ public sealed class CategoryItem
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
 
+    [JsonPropertyName("icon")]
+    public string Icon { get; set; } = string.Empty;
+
     [JsonPropertyName("order")]
     public int Order { get; set; }
 
@@ -176,4 +179,10 @@ public sealed class LocalDeviceSettings
 
     [JsonPropertyName("wallpaperDimming")]
     public double WallpaperDimming { get; set; } = 0.78;
+
+    /// <summary>
+    /// Lista de IDs de categorías visibles en el menú lateral. Null = mostrar todas las activas por defecto.
+    /// </summary>
+    [JsonPropertyName("sidebarCategoryIds")]
+    public List<string>? SidebarCategoryIds { get; set; }
 }

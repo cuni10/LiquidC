@@ -65,14 +65,15 @@ public static class LogicalDateService
 
     /// <summary>
     /// Calcula la lista exacta de días visibles en la Grilla de Actividad Progresiva.
-    /// - Siempre rellena al menos 12 semanas completas (84 días) terminando en la semana actual,
+    /// - Rellena al menos `minWeeks` semanas completas (por defecto 12) terminando en la semana actual,
     ///   para mostrar las semanas lejanas a la izquierda y la semana actual a la derecha.
-    /// - Si firstUseDate es anterior a 12 semanas, se expande hasta 365 días.
+    /// - Se expande hasta un máximo de 52 semanas.
     /// </summary>
-    public static IReadOnlyList<DateOnly> GetProgressiveGridDates(DateOnly firstUseDate, DateOnly logicalToday)
+    public static IReadOnlyList<DateOnly> GetProgressiveGridDates(DateOnly firstUseDate, DateOnly logicalToday, int minWeeks = 12)
     {
+        int clampedMinWeeks = Math.Clamp(minWeeks, 12, 52);
         DateOnly currentMonday = GetStartOfWeekMonday(logicalToday);
-        DateOnly minLookbackMonday = currentMonday.AddDays(-11 * 7); // 12 semanas contando la actual
+        DateOnly minLookbackMonday = currentMonday.AddDays(-(clampedMinWeeks - 1) * 7);
 
         DateOnly originMonday = GetStartOfWeekMonday(firstUseDate);
         if (originMonday > minLookbackMonday)
@@ -83,7 +84,7 @@ public static class LogicalDateService
         DateOnly currentSunday = currentMonday.AddDays(6);
         int elapsedDays = currentSunday.DayNumber - originMonday.DayNumber + 1;
 
-        int weeksNeeded = Math.Max(12, (int)Math.Ceiling(elapsedDays / 7.0));
+        int weeksNeeded = Math.Max(clampedMinWeeks, (int)Math.Ceiling(elapsedDays / 7.0));
         int totalDays = Math.Min(52 * 7, weeksNeeded * 7);
 
         DateOnly startDate = elapsedDays > 364

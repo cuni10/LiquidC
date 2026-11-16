@@ -30,6 +30,23 @@ struct AuthSettingsSheet: View {
                     .tint(Color.neonLime)
                 }
 
+                Section("Menú inferior") {
+                    ForEach(store.activeCategories) { cat in
+                        Toggle(
+                            isOn: Binding(
+                                get: { store.isCategoryInBottomBar(cat.id) },
+                                set: { _ in store.toggleBottomBarCategory(cat.id) }
+                            )
+                        ) {
+                            HStack(spacing: 10) {
+                                SolarIcon(kind: SolarIconKind.forCategory(cat), size: 16, color: .onSurfaceVariant)
+                                Text(cat.name)
+                            }
+                        }
+                        .tint(Color.neonLime)
+                    }
+                }
+
                 Section("Sesión") {
                     HStack {
                         Text(store.currentUserEmail)

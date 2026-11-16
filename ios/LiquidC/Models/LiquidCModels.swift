@@ -23,9 +23,33 @@ struct UserConfig: Codable, Sendable, Equatable {
 struct CategoryItem: Codable, Sendable, Identifiable, Equatable {
     var id: String
     var name: String
+    var icon: String
     var order: Int
     var isArchived: Bool
     var createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, icon, order, isArchived, createdAt
+    }
+
+    init(id: String, name: String, icon: String = "", order: Int, isArchived: Bool, createdAt: String) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.order = order
+        self.isArchived = isArchived
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        icon = (try? c.decodeIfPresent(String.self, forKey: .icon)) ?? ""
+        order = try c.decode(Int.self, forKey: .order)
+        isArchived = try c.decode(Bool.self, forKey: .isArchived)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+    }
 }
 
 struct AttachmentItem: Codable, Sendable, Identifiable, Equatable {
@@ -60,9 +84,9 @@ struct MonthlyActivityLog: Codable, Sendable, Equatable {
 
 enum InitialSeedData {
     static let defaultCategories: [CategoryItem] = [
-        CategoryItem(id: "cat_fisica", name: "Actividad Física", order: 1, isArchived: false, createdAt: "2026-11-15T20:00:00Z"),
-        CategoryItem(id: "cat_pc", name: "PC / Creación y Desarrollo", order: 2, isArchived: false, createdAt: "2026-11-15T20:00:00Z"),
-        CategoryItem(id: "cat_estudio", name: "Estudio", order: 3, isArchived: false, createdAt: "2026-11-15T20:00:00Z")
+        CategoryItem(id: "cat_fisica", name: "Actividad Física", icon: "dumbbell", order: 1, isArchived: false, createdAt: "2026-11-15T20:00:00Z"),
+        CategoryItem(id: "cat_pc", name: "PC / Creación y Desarrollo", icon: "code_square", order: 2, isArchived: false, createdAt: "2026-11-15T20:00:00Z"),
+        CategoryItem(id: "cat_estudio", name: "Estudio", icon: "book_bookmark", order: 3, isArchived: false, createdAt: "2026-11-15T20:00:00Z")
     ]
 
     static let defaultActivities: [ActivityItem] = [

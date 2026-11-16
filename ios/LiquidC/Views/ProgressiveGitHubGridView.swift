@@ -6,7 +6,7 @@ import SwiftUI
 /// - Rellena con recuadros (mínimo 12 semanas), con opacidad progresiva:
 ///   semanas más lejanas apenas visibles (~0.20) hacia la izquierda,
 ///   subiendo progresivamente hasta 1.0 en la semana actual a la derecha.
-/// - Cada casilla muestra la inicial del día de la semana (L, M, X, J, V, S, D).
+/// - Solo la semana actual (columna derecha) muestra las iniciales L, M, X, J, V, S, D.
 struct ProgressiveGitHubGridView: View {
     @ObservedObject var store: FirestoreManager
     let onInspectReadOnlyDay: (Date) -> Void
@@ -43,9 +43,15 @@ struct ProgressiveGitHubGridView: View {
                 HStack(spacing: 4) {
                     ForEach(Array(cols.enumerated()), id: \.offset) { colIndex, week in
                         let colOpacity = weekOpacity(for: colIndex, total: cols.count)
+                        let isCurrentWeek = colIndex == cols.count - 1
                         VStack(spacing: 4) {
                             ForEach(week, id: \.self) { date in
-                                gridCell(for: date, columnOpacity: colOpacity, fillWidth: true)
+                                gridCell(
+                                    for: date,
+                                    columnOpacity: colOpacity,
+                                    isCurrentWeek: isCurrentWeek,
+                                    fillWidth: true
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -57,9 +63,15 @@ struct ProgressiveGitHubGridView: View {
                     HStack(spacing: 4) {
                         ForEach(Array(cols.enumerated()), id: \.offset) { colIndex, week in
                             let colOpacity = weekOpacity(for: colIndex, total: cols.count)
+                            let isCurrentWeek = colIndex == cols.count - 1
                             VStack(spacing: 4) {
                                 ForEach(week, id: \.self) { date in
-                                    gridCell(for: date, columnOpacity: colOpacity, fillWidth: false)
+                                    gridCell(
+                                        for: date,
+                                        columnOpacity: colOpacity,
+                                        isCurrentWeek: isCurrentWeek,
+                                        fillWidth: false
+                                    )
                                 }
                             }
                         }
@@ -84,7 +96,7 @@ struct ProgressiveGitHubGridView: View {
     }
 
     @ViewBuilder
-    private func gridCell(for date: Date, columnOpacity: Double, fillWidth: Bool) -> some View {
+    private func gridCell(for date: Date, columnOpacity: Double, isCurrentWeek: Bool, fillWidth: Bool) -> some View {
         let today = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
         let isFuture = date > today
         let isToday = Calendar.current.isDate(date, inSameDayAs: today)
@@ -113,9 +125,11 @@ struct ProgressiveGitHubGridView: View {
                             )
                     )
 
-                Text(dayOfWeekLetter(for: date))
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(letterColor(for: count, isFuture: isFuture))
+                if isCurrentWeek {
+                    Text(dayOfWeekLetter(for: date))
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(letterColor(for: count, isFuture: isFuture))
+                }
             }
             .modifier(SquareCellFrameModifier(fillWidth: fillWidth))
             .opacity(effectiveOpacity)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using LiquidC.Windows.Core.Models;
 using LiquidC.Windows.Core.Services;
@@ -7,6 +8,7 @@ using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
@@ -121,7 +123,7 @@ public sealed partial class MainWindow : Window
     {
         await ViewModel.InitializeAsync();
         ApplyLocalWallpaper();
-        ApplyResponsiveBentoLayout(BentoScrollViewer.ViewportWidth);
+        ApplyCategoriesContainerLayout();
         ViewModel.UpdateActivityGridSizing(ActivityGridViewport.ActualWidth);
     }
 
@@ -145,13 +147,8 @@ public sealed partial class MainWindow : Window
 
     private void OnBentoLayoutInvalidated()
     {
-        ApplyResponsiveBentoLayout(BentoScrollViewer.ViewportWidth);
+        ApplyCategoriesContainerLayout();
         ViewModel.UpdateActivityGridSizing(ActivityGridViewport.ActualWidth);
-    }
-
-    private void OnBentoViewportSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        ApplyResponsiveBentoLayout(e.NewSize.Width);
     }
 
     private void OnActivityGridViewportSizeChanged(object sender, SizeChangedEventArgs e)
@@ -159,75 +156,17 @@ public sealed partial class MainWindow : Window
         ViewModel.UpdateActivityGridSizing(e.NewSize.Width);
     }
 
-    private void ApplyResponsiveBentoLayout(double availableWidth)
+    private void ApplyCategoriesContainerLayout()
     {
-        if (availableWidth <= 0) return;
-
-        bool hasCol2 = ViewModel.HasColumn2;
-        bool hasCol3 = ViewModel.HasColumn3;
-
-        var activeElements = new List<FrameworkElement> { BentoCol0 };
-        if (hasCol2) activeElements.Add(BentoCol1);
-        if (hasCol3) activeElements.Add(BentoCol2);
-
-        int colCount;
-        if (activeElements.Count == 1)
+        if (ViewModel.ActiveCategoryGroups.Count == 1)
         {
-            colCount = 1;
-        }
-        else if (activeElements.Count == 2)
-        {
-            colCount = availableWidth >= 520 ? 2 : 1;
+            CategoriesRepeater.MaxWidth = 460;
+            CategoriesRepeater.HorizontalAlignment = HorizontalAlignment.Left;
         }
         else
         {
-            colCount = availableWidth >= 740 ? 3 : (availableWidth >= 500 ? 2 : 1);
-        }
-
-        if (colCount == 1 && activeElements.Count == 1 && availableWidth > 480)
-        {
-            BentoColDef0.Width = new GridLength(460);
-        }
-        else
-        {
-            BentoColDef0.Width = new GridLength(1, GridUnitType.Star);
-        }
-
-        BentoColDef1.Width = colCount >= 2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        BentoColDef2.Width = colCount >= 3 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-
-        if (colCount == 3)
-        {
-            Grid.SetColumn(BentoCol0, 0);
-            Grid.SetRow(BentoCol0, 0);
-
-            Grid.SetColumn(BentoCol1, 1);
-            Grid.SetRow(BentoCol1, 0);
-
-            Grid.SetColumn(BentoCol2, 2);
-            Grid.SetRow(BentoCol2, 0);
-        }
-        else if (colCount == 2)
-        {
-            Grid.SetColumn(activeElements[0], 0);
-            Grid.SetRow(activeElements[0], 0);
-
-            Grid.SetColumn(activeElements[1], 1);
-            Grid.SetRow(activeElements[1], 0);
-
-            if (activeElements.Count == 3)
-            {
-                Grid.SetColumn(activeElements[2], 1);
-                Grid.SetRow(activeElements[2], 1);
-            }
-        }
-        else
-        {
-            for (int i = 0; i < activeElements.Count; i++)
-            {
-                Grid.SetColumn(activeElements[i], 0);
-                Grid.SetRow(activeElements[i], i);
-            }
+            CategoriesRepeater.MaxWidth = double.PositiveInfinity;
+            CategoriesRepeater.HorizontalAlignment = HorizontalAlignment.Stretch;
         }
     }
 
@@ -405,13 +344,69 @@ public sealed partial class MainWindow : Window
         newCatPanel.Children.Add(newCatBox);
         newCatPanel.Children.Add(newCatBtn);
 
+        // Selector de íconos Solar para nueva categoría (2 filas x 6 columnas)
+        string selectedIconKey = "widget";
+        var iconPickerGrid = new Grid { RowSpacing = 8, ColumnSpacing = 8 };
+        for (int c = 0; c < 6; c++)
+            iconPickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+        for (int r = 0; r < 2; r++)
+            iconPickerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var iconButtons = new List<(string Key, Button Btn)>();
+
+        void RefreshIconPickerVisuals()
+        {
+            foreach (var (key, btn) in iconButtons)
+            {
+                bool active = key == selectedIconKey;
+                btn.Background = new SolidColorBrush(active
+                    ? ColorHelper.FromArgb(255, 184, 245, 0)
+                    : ColorHelper.FromArgb(255, 30, 33, 41));
+                btn.BorderBrush = new SolidColorBrush(active
+                    ? ColorHelper.FromArgb(255, 184, 245, 0)
+                    : ColorHelper.FromArgb(80, 255, 255, 255));
+                var strokeColor = active
+                    ? ColorHelper.FromArgb(255, 13, 14, 18)
+                    : ColorHelper.FromArgb(255, 148, 153, 166);
+                btn.Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(key), strokeColor, 16, 1.85);
+            }
+        }
+
+        for (int i = 0; i < SolarCategoryIcons.Options.Count; i++)
+        {
+            SolarIconOption opt = SolarCategoryIcons.Options[i];
+            var iconBtn = new Button
+            {
+                Width = 36,
+                Height = 36,
+                Padding = new Thickness(0),
+                Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
+                Tag = opt.Key
+            };
+            ToolTipService.SetToolTip(iconBtn, opt.Label);
+
+            iconBtn.Click += (_, _) =>
+            {
+                selectedIconKey = opt.Key;
+                RefreshIconPickerVisuals();
+            };
+
+            Grid.SetRow(iconBtn, i / 6);
+            Grid.SetColumn(iconBtn, i % 6);
+            iconPickerGrid.Children.Add(iconBtn);
+            iconButtons.Add((opt.Key, iconBtn));
+        }
+
+        RefreshIconPickerVisuals();
+
         newCatBtn.Click += async (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(newCatBox.Text))
             {
-                await ViewModel.CreateCategoryAsync(newCatBox.Text);
-                categoryCombo.ItemsSource = ViewModel.AllCategories.Where(c => !c.IsArchived).ToList();
-                categoryCombo.SelectedItem = ViewModel.AllCategories.LastOrDefault();
+                await ViewModel.CreateCategoryAsync(newCatBox.Text, selectedIconKey);
+                var updatedCats = ViewModel.AllCategories.Where(c => !c.IsArchived).ToList();
+                categoryCombo.ItemsSource = updatedCats;
+                categoryCombo.SelectedItem = updatedCats.LastOrDefault();
                 newCatBox.Text = string.Empty;
             }
         };
@@ -421,7 +416,7 @@ public sealed partial class MainWindow : Window
             PlaceholderText = "Markdown...",
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            Height = 180,
+            Height = 160,
             Text = existing?.MarkdownContent ?? string.Empty
         };
 
@@ -479,6 +474,7 @@ public sealed partial class MainWindow : Window
         rootPanel.Children.Add(nameBox);
         rootPanel.Children.Add(categoryCombo);
         rootPanel.Children.Add(newCatPanel);
+        rootPanel.Children.Add(iconPickerGrid);
         rootPanel.Children.Add(markdownBox);
         rootPanel.Children.Add(uploadBtn);
         rootPanel.Children.Add(attachmentsStatus);
@@ -487,7 +483,12 @@ public sealed partial class MainWindow : Window
         {
             XamlRoot = RootGrid.XamlRoot,
             Title = existing is null ? "Nueva" : existing.Name,
-            Content = rootPanel,
+            Content = new ScrollViewer
+            {
+                Content = rootPanel,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = 520
+            },
             PrimaryButtonText = "Guardar",
             SecondaryButtonText = existing is not null ? "Archivar" : string.Empty,
             CloseButtonText = "Cancelar",
@@ -553,6 +554,64 @@ public sealed partial class MainWindow : Window
             DimmingOverlay.Opacity = Math.Clamp(args.NewValue / 100.0, 0.45, 0.95);
         };
 
+        // Configuración de categorías visibles en el menú lateral
+        var sidebarSectionTitle = new TextBlock
+        {
+            Text = "MENÚ LATERAL",
+            FontSize = 11,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            CharacterSpacing = 80,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+        };
+
+        var sidebarCheckBoxes = new List<(string CatId, CheckBox Box)>();
+        var sidebarListPanel = new StackPanel { Spacing = 4 };
+
+        foreach (CategoryItem cat in ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order))
+        {
+            string iconPath = SolarCategoryIcons.GetPath(SolarCategoryIcons.ResolveIconKey(cat));
+            var contentRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 10,
+                Children =
+                {
+                    CreateSolarIconElement(iconPath, ColorHelper.FromArgb(255, 184, 245, 0), 15, 1.75),
+                    new TextBlock
+                    {
+                        Text = cat.Name,
+                        FontSize = 13,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                }
+            };
+
+            var cb = new CheckBox
+            {
+                Content = contentRow,
+                IsChecked = ViewModel.IsCategoryInSidebar(cat.Id),
+                MinWidth = 0
+            };
+
+            sidebarCheckBoxes.Add((cat.Id, cb));
+            sidebarListPanel.Children.Add(cb);
+        }
+
+        async Task PersistSidebarSelectionAsync()
+        {
+            List<string> enabled = sidebarCheckBoxes
+                .Where(x => x.Box.IsChecked == true)
+                .Select(x => x.CatId)
+                .ToList();
+            await ViewModel.UpdateSidebarCategoryIdsAsync(enabled);
+        }
+
+        foreach (var (_, cb) in sidebarCheckBoxes)
+        {
+            cb.Checked += async (_, _) => await PersistSidebarSelectionAsync();
+            cb.Unchecked += async (_, _) => await PersistSidebarSelectionAsync();
+        }
+
         var syncNowBtn = new Button
         {
             Content = "Sincronizar ahora"
@@ -578,9 +637,16 @@ public sealed partial class MainWindow : Window
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 239, 68, 68))
         };
 
-        var panel = new StackPanel { Spacing = 14, MinWidth = 340 };
+        var panel = new StackPanel { Spacing = 14, MinWidth = 360 };
         panel.Children.Add(pickWallpaperBtn);
         panel.Children.Add(dimmingSlider);
+        panel.Children.Add(new Border
+        {
+            Height = 1,
+            Background = new SolidColorBrush(ColorHelper.FromArgb(255, 35, 38, 47))
+        });
+        panel.Children.Add(sidebarSectionTitle);
+        panel.Children.Add(sidebarListPanel);
         panel.Children.Add(new Border
         {
             Height = 1,
@@ -598,7 +664,12 @@ public sealed partial class MainWindow : Window
         {
             XamlRoot = RootGrid.XamlRoot,
             Title = "Ajustes",
-            Content = panel,
+            Content = new ScrollViewer
+            {
+                Content = panel,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = 520
+            },
             PrimaryButtonText = "OK",
             CloseButtonText = "Cancelar",
             DefaultButton = ContentDialogButton.Primary,
@@ -629,6 +700,28 @@ public sealed partial class MainWindow : Window
         {
             ApplyLocalWallpaper();
         }
+    }
+
+    private static FrameworkElement CreateSolarIconElement(
+        string pathData,
+        global::Windows.UI.Color strokeColor,
+        double boxSize = 16,
+        double strokeThickness = 1.75)
+    {
+        string hex = $"#{strokeColor.A:X2}{strokeColor.R:X2}{strokeColor.G:X2}{strokeColor.B:X2}";
+        string widthStr = boxSize.ToString(CultureInfo.InvariantCulture);
+        string thickStr = strokeThickness.ToString(CultureInfo.InvariantCulture);
+        string escapedData = System.Security.SecurityElement.Escape(pathData) ?? pathData;
+
+        string xaml =
+            "<Viewbox xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+            $"Width='{widthStr}' Height='{widthStr}' UseLayoutRounding='False'>" +
+            "<Canvas Width='24' Height='24' UseLayoutRounding='False'>" +
+            $"<Path Data='{escapedData}' Stroke='{hex}' StrokeThickness='{thickStr}' " +
+            "StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' />" +
+            "</Canvas></Viewbox>";
+
+        return (FrameworkElement)XamlReader.Load(xaml);
     }
 
     private delegate IntPtr SubclassProc(

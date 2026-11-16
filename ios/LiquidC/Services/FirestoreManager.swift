@@ -25,6 +25,8 @@ final class FirestoreManager: ObservableObject {
 
     @Published var selectedDate: Date
     @Published var activeCategoryFilterId: String? = nil
+    @Published var bottomBarCategoryIds: [String]? = nil
+    @Published var draggingCategoryId: String? = nil
 
     private struct PendingToggleEntry: Sendable {
         let yearMonth: String
@@ -49,6 +51,7 @@ final class FirestoreManager: ObservableObject {
     private let refreshTokenKey = "liquidc.auth.refreshToken.v2"
     private let uidKey = "liquidc.auth.uid.v2"
     private let emailKey = "liquidc.auth.email.v2"
+    private let bottomBarIdsKey = "liquidc.ui.bottomBarCategoryIds.v1"
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -64,6 +67,7 @@ final class FirestoreManager: ObservableObject {
         self.categories = InitialSeedData.defaultCategories
         self.activities = InitialSeedData.defaultActivities
         self.monthlyLogs = [:]
+        self.bottomBarCategoryIds = UserDefaults.standard.stringArray(forKey: bottomBarIdsKey)
 
         Task {
             await initializeSessionOrReset()
@@ -76,6 +80,41 @@ final class FirestoreManager: ObservableObject {
 
     var activeCategories: [CategoryItem] {
         categories.filter { !$0.isArchived }.sorted { $0.order < $1.order }
+    }
+
+    var visibleDashboardCategories: [CategoryItem] {
+        let all = activeCategories
+        if let filterId = activeCategoryFilterId {
+            return all.filter { $0.id == filterId }
+        }
+        return all
+    }
+
+    var bottomBarCategories: [CategoryItem] {
+        let all = activeCategories
+        guard let configured = bottomBarCategoryIds else {
+            return all
+        }
+        let allowed = Set(configured)
+        return all.filter { allowed.contains($0.id) }
+    }
+
+    func isCategoryInBottomBar(_ categoryId: String) -> Bool {
+        guard let configured = bottomBarCategoryIds else {
+            return true
+        }
+        return configured.contains(categoryId)
+    }
+
+    func toggleBottomBarCategory(_ categoryId: String) {
+        var current = bottomBarCategoryIds ?? activeCategories.map(\.id)
+        if let idx = current.firstIndex(of: categoryId) {
+            current.remove(at: idx)
+        } else {
+            current.append(categoryId)
+        }
+        bottomBarCategoryIds = current
+        UserDefaults.standard.set(current, forKey: bottomBarIdsKey)
     }
 
     var archivedActivities: [ActivityItem] {
@@ -442,7 +481,7 @@ final class FirestoreManager: ObservableObject {
         }
     }
 
-    func createCategory(name: String) {
+    func createCategory(name: String, icon: String = "widget") {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
@@ -452,15 +491,56 @@ final class FirestoreManager: ObservableObject {
         let cat = CategoryItem(
             id: "cat_\(UUID().uuidString.prefix(8).lowercased())",
             name: trimmed,
+            icon: icon,
             order: nextOrder,
             isArchived: false,
             createdAt: ISO8601DateFormatter().string(from: Date())
         )
         categories.append(cat)
+
+        if var currentBarIds = bottomBarCategoryIds {
+            currentBarIds.append(cat.id)
+            bottomBarCategoryIds = currentBarIds
+            UserDefaults.standard.set(currentBarIds, forKey: bottomBarIdsKey)
+        }
+
         saveLocalSnapshot()
 
         Task {
             await upsertRemoteCategory(cat)
+        }
+    }
+
+    func moveCategory(fromId: String, toId: String) {
+        guard fromId != toId else { return }
+        var ordered = activeCategories
+        guard let fromIdx = ordered.firstIndex(where: { $0.id == fromId }),
+              let toIdx = ordered.firstIndex(where: { $0.id == toId }) else {
+            return
+        }
+
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
+
+        let moved = ordered.remove(at: fromIdx)
+        ordered.insert(moved, at: toIdx)
+
+        for (i, cat) in ordered.enumerated() {
+            if let masterIdx = categories.firstIndex(where: { $0.id == cat.id }) {
+                categories[masterIdx].order = i + 1
+            }
+        }
+    }
+
+    func persistCategoryOrder() {
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
+        saveLocalSnapshot()
+        let snapshotCats = activeCategories
+        Task {
+            for cat in snapshotCats {
+                await upsertRemoteCategory(cat)
+            }
         }
     }
 
@@ -584,6 +664,7 @@ final class FirestoreManager: ObservableObject {
             "fields": [
                 "id": ["stringValue": cat.id],
                 "name": ["stringValue": cat.name],
+                "icon": ["stringValue": cat.icon],
                 "order": ["integerValue": "\(cat.order)"],
                 "isArchived": ["booleanValue": cat.isArchived],
                 "createdAt": ["stringValue": cat.createdAt]
@@ -633,6 +714,7 @@ final class FirestoreManager: ObservableObject {
             return CategoryItem(
                 id: stringField(f, "id", fallback: docId),
                 name: stringField(f, "name", fallback: ""),
+                icon: stringField(f, "icon", fallback: ""),
                 order: intField(f, "order", fallback: 1),
                 isArchived: boolField(f, "isArchived", fallback: false),
                 createdAt: stringField(f, "createdAt", fallback: "")

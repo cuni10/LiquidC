@@ -460,6 +460,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             {
                 ["id"] = new { stringValue = cat.Id },
                 ["name"] = new { stringValue = cat.Name },
+                ["icon"] = new { stringValue = cat.Icon ?? string.Empty },
                 ["order"] = new { integerValue = cat.Order.ToString() },
                 ["isArchived"] = new { booleanValue = cat.IsArchived },
                 ["createdAt"] = new { stringValue = cat.CreatedAt }
@@ -517,6 +518,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             {
                 Id = GetString(f, "id", docId),
                 Name = GetString(f, "name", ""),
+                Icon = GetString(f, "icon", ""),
                 Order = GetInt(f, "order", 1),
                 IsArchived = GetBool(f, "isArchived", false),
                 CreatedAt = GetString(f, "createdAt", "")

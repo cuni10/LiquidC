@@ -1,23 +1,63 @@
 import SwiftUI
 
-enum SolarIconKind: Sendable {
-    case calendar
-    case widget
-    case dumbbell
-    case codeSquare
-    case bookBookmark
-    case addCircle
-    case documentText
-    case penSquare
-    case gallery
-    case archive
-    case refresh
-    case logout
-    case closeCircle
-    case mail
-    case lock
-    case settings
-    case chartSquare
+struct CategoryIconOption: Identifiable, Sendable, Equatable {
+    let key: String
+    let kind: SolarIconKind
+    let label: String
+    var id: String { key }
+}
+
+enum SolarIconKind: String, Sendable, CaseIterable {
+    case widget = "widget"
+    case dumbbell = "dumbbell"
+    case codeSquare = "code_square"
+    case bookBookmark = "book_bookmark"
+    case flame = "flame"
+    case cupStar = "cup_star"
+    case musicNote = "music_note"
+    case heartPulse = "heart_pulse"
+    case bolt = "bolt"
+    case wallet = "wallet"
+    case laptop = "laptop"
+    case moon = "moon"
+
+    // Iconos de navegación y acciones del sistema
+    case calendar = "calendar"
+    case addCircle = "add_circle"
+    case documentText = "document_text"
+    case penSquare = "pen_square"
+    case gallery = "gallery"
+    case archive = "archive"
+    case refresh = "refresh"
+    case logout = "logout"
+    case closeCircle = "close_circle"
+    case mail = "mail"
+    case lock = "lock"
+    case settings = "settings"
+    case chartSquare = "chart_square"
+
+    static let selectableCategoryIcons: [CategoryIconOption] = [
+        CategoryIconOption(key: "widget", kind: .widget, label: "General"),
+        CategoryIconOption(key: "dumbbell", kind: .dumbbell, label: "Física"),
+        CategoryIconOption(key: "code_square", kind: .codeSquare, label: "Código"),
+        CategoryIconOption(key: "book_bookmark", kind: .bookBookmark, label: "Estudio"),
+        CategoryIconOption(key: "flame", kind: .flame, label: "Racha"),
+        CategoryIconOption(key: "cup_star", kind: .cupStar, label: "Meta"),
+        CategoryIconOption(key: "music_note", kind: .musicNote, label: "Música"),
+        CategoryIconOption(key: "heart_pulse", kind: .heartPulse, label: "Salud"),
+        CategoryIconOption(key: "bolt", kind: .bolt, label: "Energía"),
+        CategoryIconOption(key: "wallet", kind: .wallet, label: "Finanzas"),
+        CategoryIconOption(key: "laptop", kind: .laptop, label: "Trabajo"),
+        CategoryIconOption(key: "moon", kind: .moon, label: "Descanso")
+    ]
+
+    static func forCategory(_ category: CategoryItem) -> SolarIconKind {
+        let trimmed = category.icon.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, let matched = SolarIconKind(rawValue: trimmed) {
+            return matched
+        }
+        return forCategory(category.id)
+    }
 
     static func forCategory(_ id: String) -> SolarIconKind {
         switch id {
@@ -25,6 +65,86 @@ enum SolarIconKind: Sendable {
         case "cat_pc": return .codeSquare
         case "cat_estudio": return .bookBookmark
         default: return .widget
+        }
+    }
+
+    /// Trazos vectoriales oficiales de Solar Icons (24x24) compartidos con Windows 11.
+    var svgPathData: String {
+        switch self {
+        case .dumbbell:
+            return "M8.35363 12.1646L12.166 8.35225 M15.27 11.4563L11.4573 15.2685 M12.5684 20.5684C11.6642 21.4726 11.2121 21.9247 10.6601 21.9892C10.5368 22.0036 10.4123 22.0036 10.2891 21.9892C9.73699 21.9247 9.28489 21.4726 8.3807 20.5684L3.43157 15.6193C2.52737 14.7151 2.07528 14.263 2.0108 13.7109C1.9964 13.5877 1.9964 13.4632 2.0108 13.3399C2.07528 12.7879 2.52737 12.3358 3.43156 11.4316C4.33575 10.5274 4.78785 10.0753 5.33994 10.0108C5.46318 9.9964 5.58768 9.9964 5.71092 10.0108C6.26301 10.0753 6.71511 10.5274 7.6193 11.4316L12.5684 16.3807C13.4726 17.2849 13.9247 17.737 13.9892 18.2891C14.0036 18.4123 14.0036 18.5368 13.9892 18.6601C13.9247 19.2121 13.4726 19.6642 12.5684 20.5684Z M20.5684 12.5684C19.6642 13.4726 19.2121 13.9247 18.6601 13.9892C18.5368 14.0036 18.4123 14.0036 18.2891 13.9892C17.737 13.9247 17.2849 13.4726 16.3807 12.5684L11.4316 7.6193C10.5274 6.71511 10.0753 6.26301 10.0108 5.71092C9.9964 5.58768 9.9964 5.46318 10.0108 5.33994C10.0753 4.78785 10.5274 4.33575 11.4316 3.43156C12.3358 2.52737 12.7879 2.07528 13.3399 2.0108C13.4632 1.9964 13.5877 1.9964 13.7109 2.0108C14.263 2.07528 14.7151 2.52737 15.6193 3.43156L20.5684 8.3807C21.4726 9.28489 21.9247 9.73699 21.9892 10.2891C22.0036 10.4123 22.0036 10.5368 21.9892 10.6601C21.9247 11.2121 21.4726 11.6642 20.5684 12.5684Z M18.0195 2.49829L21.1235 5.6023 M2.49805 18.0182L5.60206 21.1222"
+
+        case .codeSquare:
+            return "M15.5 9L15.6716 9.17157C17.0049 10.5049 17.6716 11.1716 17.6716 12C17.6716 12.8284 17.0049 13.4951 15.6716 14.8284L15.5 15 M13.2939 7.17038L11.9998 12L10.7058 16.8296 M8.4997 9L8.32813 9.17157C6.99479 10.5049 6.32812 11.1716 6.32812 12C6.32812 12.8284 6.99479 13.4951 8.32813 14.8284L8.4997 15 M12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z"
+
+        case .bookBookmark:
+            return "M10 22H14C16.8284 22 18.2426 22 19.1213 21.1213C20 20.2426 20 18.8284 20 16V8C20 5.17157 20 3.75736 19.1213 2.87868C18.2426 2 16.8284 2 14 2H10C7.17157 2 5.75736 2 4.87868 2.87868C4 3.75736 4 5.17157 4 8V16C4 18.8284 4 20.2426 4.87868 21.1213C5.75736 22 7.17157 22 10 22Z M7 16V2.5 M13 16V19.5309C13 19.8065 13 19.9443 12.9051 20C12.8103 20.0557 12.6806 19.9941 12.4211 19.8708L11.1789 19.2808C11.0911 19.2391 11.0472 19.2182 11 19.2182C10.9528 19.2182 10.9089 19.2391 10.8211 19.2808L9.57889 19.8708C9.31943 19.9941 9.18971 20.0557 9.09485 20C9 19.9443 9 19.8065 9 19.5309V16.45 M19.9995 16H7.89761C6.96764 16 6.50265 16 6.12115 16.1022C5.08587 16.3796 4.29889 17.109 4.02148 18.1443"
+
+        case .widget:
+            return "M6.5 10.5C4.29086 10.5 2.5 8.70914 2.5 6.5C2.5 4.29086 4.29086 2.5 6.5 2.5C8.70914 2.5 10.5 4.29086 10.5 6.5C10.5 8.70914 8.70914 10.5 6.5 10.5Z M17.5 21.5C15.2909 21.5 13.5 19.7091 13.5 17.5C13.5 15.2909 15.2909 13.5 17.5 13.5C19.7091 13.5 21.5 15.2909 21.5 17.5C21.5 19.7091 19.7091 21.5 17.5 21.5Z M6.5 21.5C8.38562 21.5 9.32843 21.5 9.91421 20.9142C10.5 20.3284 10.5 19.3856 10.5 17.5C10.5 15.6144 10.5 14.6716 9.91421 14.0858C9.32843 13.5 8.38562 13.5 6.5 13.5C4.61438 13.5 3.67157 13.5 3.08579 14.0858C2.5 14.6716 2.5 15.6144 2.5 17.5C2.5 19.3856 2.5 20.3284 3.08579 20.9142C3.67157 21.5 4.61438 21.5 6.5 21.5Z M17.5 10.5C19.3856 10.5 20.3284 10.5 20.9142 9.91421C21.5 9.32843 21.5 8.38562 21.5 6.5C21.5 4.61438 21.5 3.67157 20.9142 3.08579C20.3284 2.5 19.3856 2.5 17.5 2.5C15.6144 2.5 14.6716 2.5 14.0858 3.08579C13.5 3.67157 13.5 4.61438 13.5 6.5C13.5 8.38562 13.5 9.32843 14.0858 9.91421C14.6716 10.5 15.6144 10.5 17.5 10.5Z"
+
+        case .flame:
+            return "M15.3588 21.751C17.3819 21.1214 20 19.2545 20 15C20 10.3781 14.9439 5.41388 11.5727 2.84582C11.0161 2.42178 10.2157 2.72711 9.95605 3.37691C8.31029 7.49481 4 11.8535 4 15C4 18.1069 6.24558 20.3088 8.08142 21.3715C8.50204 21.615 8.91147 21.107 8.69077 20.674C8.20479 19.7206 7.73333 18.4892 7.73333 17.5C7.73333 16.1286 8.77825 15.0265 9.52461 14.3198C9.71604 14.1385 10.016 14.1414 10.182 14.3462C10.4901 14.7265 10.7982 15.2078 11.1063 15.5975C11.2872 15.8262 11.6241 15.8059 11.7828 15.5613C12.7689 14.0418 12.9976 12.1029 13.0507 10.6537C13.0667 10.2162 13.5786 10.0014 13.8721 10.3261C15.1559 11.7465 16.8 14.0494 16.8 16C16.8 17.8159 15.7823 19.7462 14.9019 21.0114C14.6438 21.3823 14.9274 21.8852 15.3588 21.751Z"
+
+        case .cupStar:
+            return "M5.03907 5.70647C5.21983 10.2595 6.24021 16 12.0002 16C17.7601 16 18.7805 10.2595 18.9612 5.70647C19.0115 4.43998 19.0367 3.80673 18.5609 3.22083C18.0852 2.63494 17.5159 2.53887 16.3771 2.34674C15.2531 2.15709 13.7837 2 12.0002 2C10.2166 2 8.74724 2.15709 7.62318 2.34674C6.48445 2.53887 5.91508 2.63494 5.43937 3.22083C4.96365 3.80673 4.98879 4.43998 5.03907 5.70647Z M12 16V19 M8.5 22H15.5L15.1608 20.3039C15.0673 19.8365 14.6569 19.5 14.1802 19.5H9.8198C9.34312 19.5 8.93271 19.8365 8.83922 20.3039L8.5 22Z M10.4028 6.68841L10.2119 6.73161C9.47396 6.89857 9.10501 6.98205 9.01723 7.26432C8.92945 7.54659 9.18097 7.84072 9.68403 8.42898L9.81418 8.58117C9.95713 8.74833 10.0286 8.83191 10.0608 8.93531C10.0929 9.03872 10.0821 9.15023 10.0605 9.37327L10.0408 9.57632C9.96476 10.3612 9.92674 10.7536 10.1565 10.9281C10.3864 11.1025 10.7318 10.9435 11.4227 10.6254L11.6014 10.5431C11.7978 10.4527 11.8959 10.4075 12 10.4075C12.1041 10.4075 12.2022 10.4527 12.3986 10.5431L12.5773 10.6254C13.2682 10.9435 13.6136 11.1025 13.8435 10.9281C14.0733 10.7536 14.0352 10.3612 13.9592 9.57632L13.9395 9.37327C13.9179 9.15023 13.9071 9.03872 13.9392 8.93531C13.9714 8.83191 14.0429 8.74833 14.1858 8.58117L14.316 8.42898C14.819 7.84072 15.0706 7.54659 14.9828 7.26432C14.895 6.98205 14.526 6.89857 13.7881 6.73161L13.5972 6.68841C13.3875 6.64097 13.2827 6.61725 13.1985 6.55334C13.1143 6.48944 13.0603 6.39258 12.9524 6.19887L12.8541 6.02251C12.4741 5.34084 12.2841 5 12 5C11.7159 5 11.5259 5.34084 11.1459 6.02251L11.0476 6.19887C10.9397 6.39258 10.8857 6.48944 10.8015 6.55334C10.7173 6.61725 10.6125 6.64097 10.4028 6.68841Z M6 22H18 M17.6401 12.422L20.4567 10.8572C21.2091 10.4392 21.5853 10.2302 21.7925 9.87809C21.9997 9.52598 21.9997 9.09561 21.9997 8.23487L21.9997 8.16234C21.9998 7.11873 21.9998 6.59692 21.7166 6.20408C21.4335 5.81124 20.9385 5.64623 19.9484 5.31621L18.9998 5 M6.36008 12.4223L3.54305 10.8572C2.79063 10.4392 2.41442 10.2302 2.20723 9.87809C2.00004 9.52598 2.00003 9.09561 2 8.23487L2 8.16234C1.99997 7.11873 1.99996 6.59692 2.2831 6.20408C2.56623 5.81124 3.06126 5.64623 4.05132 5.31621L4.99994 5"
+
+        case .musicNote:
+            return "M13 18V10V2 M9 22C11.2091 22 13 20.2091 13 18C13 15.7909 11.2091 14 9 14C6.79086 14 5 15.7909 5 18C5 20.2091 6.79086 22 9 22Z M19 8C15.6863 8 13 5.31371 13 2"
+
+        case .heartPulse:
+            return "M21 12H18.6361C17.9781 12 17.6491 12 17.3578 12.1298C17.0665 12.2595 16.8463 12.5042 16.4059 12.9934L15.3767 14.137C15.0154 14.5384 14.8348 14.7391 14.6057 14.7342C14.3766 14.7293 14.2049 14.5212 13.8616 14.105L10.3334 9.82838C10.0133 9.44035 9.85321 9.24634 9.63599 9.23329C9.41877 9.22024 9.23663 9.3937 8.87237 9.74062L7.36895 11.1724C6.93985 11.5811 6.72529 11.7855 6.45709 11.8927C6.18887 12 5.89258 12 5.3 12H3 M2 9.26044C2 13.0079 6.01943 16.9714 8.96173 19.3707C10.2937 20.4569 10.9597 21 12 21C13.0403 21 13.7063 20.4569 15.0383 19.3707C17.9806 16.9714 22 13.008 22 9.2604C22 3.34931 16.4998 0.662637 12 5.49877C7.50016 0.662637 2 3.3495 2 9.26044Z"
+
+        case .bolt:
+            return "M8.73167 5.77133L5.66953 9.91436C4.3848 11.6526 3.74244 12.5217 4.09639 13.205C4.10225 13.2164 4.10829 13.2276 4.1145 13.2387C4.48945 13.9117 5.59888 13.9117 7.81775 13.9117C9.05079 13.9117 9.6673 13.9117 10.054 14.2754L10.074 14.2946C10.4526 14.6662 10.4526 15.2585 10.4526 16.4433L10.4525 16.7528C10.4525 20.0375 10.4525 21.6798 11.3758 21.9628C12.2992 22.2458 13.2889 20.9067 15.2683 18.2287L18.3304 14.0857C19.6152 12.3475 20.2576 11.4784 19.9036 10.795C19.8977 10.7837 19.8917 10.7724 19.8855 10.7613C19.5106 10.0884 18.4011 10.0884 16.1822 10.0884C14.9492 10.0884 14.3327 10.0884 13.946 9.72466L13.926 9.70541C13.5474 9.33386 13.5474 8.74151 13.5474 7.55682V7.24712C13.5474 3.96249 13.5474 2.32018 12.6241 2.03721C11.7007 1.75425 10.711 3.09327 8.73167 5.77133Z"
+
+        case .wallet:
+            return "M6 8H10 M18.2308 9H20.8333C20.9167 9 20.9583 9 20.9935 9.00214C21.5328 9.03496 21.9623 9.43384 21.9977 9.9346C22 9.96726 22 10.006 22 10.0833V13.9167C22 13.994 22 14.0327 21.9977 14.0654C21.9623 14.5662 21.5328 14.965 20.9935 14.9979C20.9583 15 20.9167 15 20.8333 15H18.2308C16.4465 15 15 13.6569 15 12C15 10.3431 16.4465 9 18.2308 9Z M20.965 9C20.8873 7.1277 20.6366 5.97975 19.8284 5.17157C18.6569 4 16.7712 4 13 4H10C6.22876 4 4.34315 4 3.17157 5.17157C2 6.34315 2 8.22876 2 12C2 15.7712 2 17.6569 3.17157 18.8284C4.34315 20 6.22876 20 10 20H13C16.7712 20 18.6569 20 19.8284 18.8284C20.6366 18.0203 20.8873 16.8723 20.965 15 M17.9912 12H18.0002"
+
+        case .laptop:
+            return "M7 18H17C18.8856 18 19.8284 18 20.4142 17.4142C21 16.8284 21 15.8856 21 14V9C21 6.17157 21 4.75736 20.1213 3.87868C19.2426 3 17.8284 3 15 3H9C6.17157 3 4.75736 3 3.87868 3.87868C3 4.75736 3 6.17157 3 9V14C3 15.8856 3 16.8284 3.58579 17.4142C4.17157 18 5.11438 18 7 18Z M22 21H2 M15 15H9"
+
+        case .moon:
+            return "M12 22C17.5228 22 22 17.5228 22 12C22 11.5373 21.3065 11.4608 21.0672 11.8568C19.9289 13.7406 17.8615 15 15.5 15C11.9101 15 9 12.0899 9 8.5C9 6.13845 10.2594 4.07105 12.1432 2.93276C12.5392 2.69347 12.4627 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"
+
+        case .settings:
+            return "M12 15C13.6569 15 15 13.6569 15 12C15 10.3431 13.6569 9 12 9C10.3431 9 9 10.3431 9 12C9 13.6569 10.3431 15 12 15Z M12.0005 2C12.9324 2 13.3983 2 13.7658 2.15224C14.2559 2.35523 14.6452 2.74458 14.8482 3.23463C14.9409 3.45833 14.9772 3.71848 14.9914 4.09794C15.0122 4.65566 15.2982 5.17191 15.7816 5.45096C16.2649 5.73002 16.855 5.71959 17.3484 5.4588C17.6841 5.28136 17.9276 5.18269 18.1676 5.15109C18.6935 5.08185 19.2254 5.22436 19.6462 5.54727C19.9618 5.78945 20.1948 6.19297 20.6607 7C21.1267 7.80703 21.3596 8.21055 21.4116 8.60497C21.4808 9.13087 21.3383 9.66273 21.0154 10.0835C20.868 10.2757 20.6608 10.4371 20.3392 10.6392C19.8667 10.9361 19.5626 11.4418 19.5626 11.9999C19.5626 12.558 19.8666 13.0639 20.3392 13.3608C20.6607 13.5628 20.8679 13.7243 21.0153 13.9164C21.3382 14.3372 21.4807 14.8691 21.4115 15.395C21.3595 15.7894 21.1266 16.1929 20.6606 16.9999C20.1947 17.807 19.9617 18.2105 19.6461 18.4527C19.2253 18.7756 18.6934 18.9181 18.1675 18.8488C17.9275 18.8172 17.6841 18.7186 17.3484 18.5412C16.8549 18.2804 16.2648 18.2699 15.7815 18.549C15.2982 18.8281 15.0122 19.3443 14.9914 19.902C14.9772 20.2815 14.9409 20.5417 14.8482 20.7654C14.6452 21.2554 14.2559 21.6448 13.7658 21.8478C13.3983 22 12.9324 22 12.0005 22C11.0686 22 10.6027 22 10.2351 21.8478C9.74505 21.6448 9.35571 21.2554 9.15272 20.7654C9.06006 20.5417 9.0238 20.2815 9.0096 19.9021C8.98874 19.3443 8.70273 18.8281 8.21939 18.549C7.73605 18.27 7.14596 18.2804 6.65253 18.5412C6.31681 18.7186 6.07338 18.8173 5.83333 18.8489C5.30743 18.9181 4.77557 18.7756 4.35475 18.4527C4.03913 18.2106 3.80616 17.807 3.34022 17C2.87428 16.193 2.64131 15.7894 2.58938 15.395C2.52015 14.8691 2.66266 14.3373 2.98557 13.9165C3.13297 13.7244 3.34013 13.5629 3.66167 13.3608C4.13424 13.0639 4.43832 12.5581 4.43835 12C4.43838 11.4419 4.13429 10.936 3.66167 10.639C3.34019 10.437 3.13305 10.2756 2.98566 10.0835C2.66276 9.66266 2.52025 9.1308 2.58948 8.60491C2.64141 8.21048 2.87438 7.80697 3.34032 6.99993C3.80626 6.1929 4.03923 5.78938 4.35485 5.5472C4.77567 5.22429 5.30753 5.08178 5.83342 5.15102C6.07349 5.18262 6.31693 5.2813 6.65268 5.45876C7.14608 5.71954 7.73612 5.72996 8.21943 5.45093C8.70274 5.17189 8.98875 4.65568 9.0096 4.09799C9.02379 3.7185 9.06005 3.45834 9.15272 3.23463C9.35571 2.74458 9.74505 2.35523 10.2351 2.15224C10.6027 2 11.0686 2 12.0005 2Z"
+
+        case .calendar:
+            return "M10 21.75H14C17.7712 21.75 19.6569 21.75 20.8284 20.5784C22 19.4069 22 17.5212 22 13.75V11.75C22 7.9788 22 6.0932 20.8284 4.9216C19.6569 3.75 17.7712 3.75 14 3.75H10C6.2288 3.75 4.3432 3.75 3.1716 4.9216C2 6.0932 2 7.9788 2 11.75V13.75C2 17.5212 2 19.4069 3.1716 20.5784C4.3432 21.75 6.2288 21.75 10 21.75Z M2.0352 8.75H21.965 M7 3.785V2.25 M17 3.785V2.25"
+
+        case .addCircle:
+            return "M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z M15 12L12 12M12 12L9 12M12 12L12 9M12 12L12 15"
+
+        case .documentText:
+            return "M11 22H13C16.7712 22 18.6569 22 19.8284 20.8284C21 19.6569 21 17.7712 21 14V10C21 6.2288 21 4.3432 19.8284 3.1716C18.6569 2 16.7712 2 13 2H11C7.2288 2 5.3432 2 4.1716 3.1716C3 4.3432 3 6.2288 3 10V14C3 17.7712 3 19.6569 4.1716 20.8284C5.3432 22 7.2288 22 11 22Z M8 12H16 M8 8H16 M8 16H13"
+
+        case .penSquare:
+            return "M22 10.5V12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.286 22 4.9289 22 3.4645 20.5355C2 19.0711 2 16.714 2 12C2 7.286 2 4.9289 3.4645 3.4645C4.9289 2 7.286 2 12 2H13.5 M17.3009 2.8062C18.3759 1.7313 20.1188 1.7313 21.1938 2.8062C22.2687 3.8812 22.2687 5.6242 21.1938 6.6991L13.7513 14.0926L8.4124 15.5876L9.9074 10.2487L17.3009 2.8062Z"
+
+        case .gallery:
+            return "M12 22C7.286 22 4.9289 22 3.4645 20.5355C2 19.0711 2 16.714 2 12C2 7.286 2 4.9289 3.4645 3.4645C4.9289 2 7.286 2 12 2C16.714 2 19.0711 2 20.5355 3.4645C22 4.9289 22 7.286 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z M16 10C17.1046 10 18 9.10457 18 8C18 6.89543 17.1046 6 16 6C14.8954 6 14 6.89543 14 8C14 9.10457 14.8954 10 16 10Z M5 13.307L5.8105 12.5542C6.7366 11.6941 8.1832 11.7424 9.0499 12.6623L11.6974 15.4727C12.2356 16.0439 13.1166 16.1209 13.7457 15.6516C14.6522 14.9753 15.9144 15.0522 16.7322 15.8334L19 18"
+
+        case .archive:
+            return "M10 22H14C16.8003 22 18.2004 22 19.27 21.455C20.2108 20.9757 20.9757 20.2108 21.455 19.27C22 18.2004 22 16.8003 22 14C22 11.1997 22 9.7996 21.455 8.73C20.9757 7.7892 20.2108 7.0243 19.27 6.545C18.2004 6 16.8003 6 14 6H10C7.1997 6 5.7996 6 4.73 6.545C3.7892 7.0243 3.0243 7.7892 2.545 8.73C2 9.7996 2 11.1997 2 14C2 16.8003 2 18.2004 2.545 19.27C3.0243 20.2108 3.7892 20.9757 4.73 21.455C5.7996 22 7.1997 22 10 22Z M9.5 14.4L10.9286 16L14.5 12 M21.9993 12C21.9993 7.286 21.9993 4.9289 20.5348 3.4645C19.0704 2 16.7133 2 11.9993 2C7.2853 2 4.9282 2 3.4638 3.4645C1.9993 4.9289 1.9993 7.286 1.9993 12"
+
+        case .refresh:
+            return "M12 20.5C16.6944 20.5 20.5 16.6944 20.5 12C20.5 9.174 19.1204 6.6703 17 5.1257 M12 3.5C7.3056 3.5 3.5 7.3056 3.5 12C3.5 14.826 4.8796 17.3297 7 18.8743 M18.5 3.5L17 5.2L19.5 6.8"
+
+        case .logout:
+            return "M9.002 7C9.0141 4.825 9.1105 3.6471 9.8789 2.8787C10.7576 2 12.1718 2 15.0002 2H16.0002C18.8286 2 20.2429 2 21.1215 2.8787C22.0002 3.7574 22.0002 5.1716 22.0002 8V16C22.0002 18.8284 22.0002 20.2426 21.1215 21.1213C20.2429 22 18.8286 22 16.0002 22H15.0002C12.1718 22 10.7576 22 9.8789 21.1213C9.1105 20.3529 9.0141 19.175 9.002 17 M15 12H2 M5.5 15L2 12L5.5 9"
+
+        case .closeCircle:
+            return "M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z M14.5 9.5L9.5 14.5 M9.5 9.5L14.5 14.5"
+
+        case .mail:
+            return "M10 20H14C17.7712 20 19.6569 20 20.8284 18.8284C22 17.6569 22 15.7712 22 12C22 8.2288 22 6.3432 20.8284 5.1716C19.6569 4 17.7712 4 14 4H10C6.2288 4 4.3432 4 3.1716 5.1716C2 6.3432 2 8.2288 2 12C2 15.7712 2 17.6569 3.1716 18.8284C4.3432 20 6.2288 20 10 20Z M6 8L8.1589 9.7991C9.9955 11.3296 10.9139 12.0949 12 12.0949C13.0861 12.0949 14.0045 11.3296 15.8411 9.7991L18 8"
+
+        case .lock:
+            return "M8 22H16C18.8284 22 20.2426 22 21.1213 21.1213C22 20.2426 22 18.8284 22 16C22 13.1716 22 11.7574 21.1213 10.8787C20.2426 10 18.8284 10 16 10H8C5.1716 10 3.7574 10 2.8787 10.8787C2 11.7574 2 13.1716 2 16C2 18.8284 2 20.2426 2.8787 21.1213C3.7574 22 5.1716 22 8 22Z M12 14V18 M6 10V8C6 4.6863 8.6863 2 12 2C15.3137 2 18 4.6863 18 8V10"
+
+        case .chartSquare:
+            return "M12 22C7.286 22 4.9289 22 3.4645 20.5355C2 19.0711 2 16.714 2 12C2 7.286 2 4.9289 3.4645 3.4645C4.9289 2 7.286 2 12 2C16.714 2 19.0711 2 20.5355 3.4645C22 4.9289 22 7.286 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22Z M7 18V9 M12 18V6 M17 18V13"
         }
     }
 }
@@ -38,199 +158,118 @@ struct SolarIcon: View {
     var body: some View {
         Canvas { context, canvasSize in
             let scale = min(canvasSize.width, canvasSize.height) / 24.0
-            var path = Path()
-
-            switch kind {
-            case .calendar:
-                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 4 * scale, width: 19 * scale, height: 17.5 * scale), cornerSize: CGSize(width: 4.5 * scale, height: 4.5 * scale))
-                path.move(to: CGPoint(x: 2.5 * scale, y: 9 * scale))
-                path.addLine(to: CGPoint(x: 21.5 * scale, y: 9 * scale))
-                path.move(to: CGPoint(x: 7.5 * scale, y: 2.2 * scale))
-                path.addLine(to: CGPoint(x: 7.5 * scale, y: 4.2 * scale))
-                path.move(to: CGPoint(x: 16.5 * scale, y: 2.2 * scale))
-                path.addLine(to: CGPoint(x: 16.5 * scale, y: 4.2 * scale))
-
-            case .widget:
-                path.addEllipse(in: CGRect(x: 2.5 * scale, y: 2.5 * scale, width: 8 * scale, height: 8 * scale))
-                path.addEllipse(in: CGRect(x: 13.5 * scale, y: 13.5 * scale, width: 8 * scale, height: 8 * scale))
-                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 13.5 * scale, width: 8 * scale, height: 8 * scale), cornerSize: CGSize(width: 2.2 * scale, height: 2.2 * scale))
-                path.addRoundedRect(in: CGRect(x: 13.5 * scale, y: 2.5 * scale, width: 8 * scale, height: 8 * scale), cornerSize: CGSize(width: 2.2 * scale, height: 2.2 * scale))
-
-            case .dumbbell:
-                path.move(to: CGPoint(x: 8.5 * scale, y: 12 * scale))
-                path.addLine(to: CGPoint(x: 12 * scale, y: 8.5 * scale))
-                path.move(to: CGPoint(x: 15.5 * scale, y: 11.5 * scale))
-                path.addLine(to: CGPoint(x: 11.5 * scale, y: 15.5 * scale))
-                path.addRoundedRect(in: CGRect(x: 3.5 * scale, y: 11.5 * scale, width: 9 * scale, height: 9 * scale), cornerSize: CGSize(width: 2.5 * scale, height: 2.5 * scale))
-                path.addRoundedRect(in: CGRect(x: 11.5 * scale, y: 3.5 * scale, width: 9 * scale, height: 9 * scale), cornerSize: CGSize(width: 2.5 * scale, height: 2.5 * scale))
-
-            case .codeSquare:
-                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 2.5 * scale, width: 19 * scale, height: 19 * scale), cornerSize: CGSize(width: 5 * scale, height: 5 * scale))
-                path.move(to: CGPoint(x: 8.5 * scale, y: 9 * scale))
-                path.addLine(to: CGPoint(x: 6 * scale, y: 12 * scale))
-                path.addLine(to: CGPoint(x: 8.5 * scale, y: 15 * scale))
-                path.move(to: CGPoint(x: 15.5 * scale, y: 9 * scale))
-                path.addLine(to: CGPoint(x: 18 * scale, y: 12 * scale))
-                path.addLine(to: CGPoint(x: 15.5 * scale, y: 15 * scale))
-                path.move(to: CGPoint(x: 13.2 * scale, y: 7.5 * scale))
-                path.addLine(to: CGPoint(x: 10.8 * scale, y: 16.5 * scale))
-
-            case .bookBookmark:
-                path.addRoundedRect(in: CGRect(x: 4 * scale, y: 2.5 * scale, width: 16 * scale, height: 19 * scale), cornerSize: CGSize(width: 3.5 * scale, height: 3.5 * scale))
-                path.move(to: CGPoint(x: 9 * scale, y: 2.5 * scale))
-                path.addLine(to: CGPoint(x: 9 * scale, y: 11 * scale))
-                path.addLine(to: CGPoint(x: 11 * scale, y: 9.5 * scale))
-                path.addLine(to: CGPoint(x: 13 * scale, y: 11 * scale))
-                path.addLine(to: CGPoint(x: 13 * scale, y: 2.5 * scale))
-
-            case .addCircle:
-                path.addEllipse(in: CGRect(x: 2 * scale, y: 2 * scale, width: 20 * scale, height: 20 * scale))
-                path.move(to: CGPoint(x: 12 * scale, y: 8.5 * scale))
-                path.addLine(to: CGPoint(x: 12 * scale, y: 15.5 * scale))
-                path.move(to: CGPoint(x: 8.5 * scale, y: 12 * scale))
-                path.addLine(to: CGPoint(x: 15.5 * scale, y: 12 * scale))
-
-            case .documentText:
-                path.addRoundedRect(in: CGRect(x: 3.5 * scale, y: 2.5 * scale, width: 17 * scale, height: 19 * scale), cornerSize: CGSize(width: 4 * scale, height: 4 * scale))
-                path.move(to: CGPoint(x: 8 * scale, y: 8 * scale))
-                path.addLine(to: CGPoint(x: 16 * scale, y: 8 * scale))
-                path.move(to: CGPoint(x: 8 * scale, y: 12 * scale))
-                path.addLine(to: CGPoint(x: 16 * scale, y: 12 * scale))
-                path.move(to: CGPoint(x: 8 * scale, y: 16 * scale))
-                path.addLine(to: CGPoint(x: 13 * scale, y: 16 * scale))
-
-            case .penSquare:
-                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 4 * scale, width: 16 * scale, height: 17 * scale), cornerSize: CGSize(width: 4 * scale, height: 4 * scale))
-                path.move(to: CGPoint(x: 19.5 * scale, y: 3.5 * scale))
-                path.addLine(to: CGPoint(x: 10 * scale, y: 13 * scale))
-
-            case .gallery:
-                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 2.5 * scale, width: 19 * scale, height: 19 * scale), cornerSize: CGSize(width: 4.5 * scale, height: 4.5 * scale))
-                path.addEllipse(in: CGRect(x: 14 * scale, y: 6 * scale, width: 3.8 * scale, height: 3.8 * scale))
-                path.move(to: CGPoint(x: 4.5 * scale, y: 16 * scale))
-                path.addLine(to: CGPoint(x: 9 * scale, y: 11.5 * scale))
-                path.addLine(to: CGPoint(x: 13.5 * scale, y: 15.5 * scale))
-                path.addLine(to: CGPoint(x: 16.5 * scale, y: 13 * scale))
-                path.addLine(to: CGPoint(x: 19.5 * scale, y: 16.5 * scale))
-
-            case .archive:
-                path.addRoundedRect(in: CGRect(x: 3 * scale, y: 6.5 * scale, width: 18 * scale, height: 14.5 * scale), cornerSize: CGSize(width: 3.5 * scale, height: 3.5 * scale))
-                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 3 * scale, width: 19 * scale, height: 3.5 * scale), cornerSize: CGSize(width: 1.5 * scale, height: 1.5 * scale))
-                path.move(to: CGPoint(x: 9.5 * scale, y: 13.5 * scale))
-                path.addLine(to: CGPoint(x: 11.2 * scale, y: 15.2 * scale))
-                path.addLine(to: CGPoint(x: 14.8 * scale, y: 11.5 * scale))
-
-            case .refresh:
-                path.addArc(center: CGPoint(x: 12 * scale, y: 12 * scale), radius: 8.5 * scale, startAngle: .degrees(-150), endAngle: .degrees(140), clockwise: false)
-                path.move(to: CGPoint(x: 18 * scale, y: 4.5 * scale))
-                path.addLine(to: CGPoint(x: 20.5 * scale, y: 7.5 * scale))
-                path.addLine(to: CGPoint(x: 16.5 * scale, y: 8.2 * scale))
-
-            case .logout:
-                path.move(to: CGPoint(x: 10 * scale, y: 6 * scale))
-                path.addLine(to: CGPoint(x: 10 * scale, y: 3.5 * scale))
-                path.addLine(to: CGPoint(x: 20.5 * scale, y: 3.5 * scale))
-                path.addLine(to: CGPoint(x: 20.5 * scale, y: 20.5 * scale))
-                path.addLine(to: CGPoint(x: 10 * scale, y: 20.5 * scale))
-                path.addLine(to: CGPoint(x: 10 * scale, y: 18 * scale))
-                path.move(to: CGPoint(x: 15 * scale, y: 12 * scale))
-                path.addLine(to: CGPoint(x: 3 * scale, y: 12 * scale))
-                path.move(to: CGPoint(x: 6.5 * scale, y: 8.5 * scale))
-                path.addLine(to: CGPoint(x: 3 * scale, y: 12 * scale))
-                path.addLine(to: CGPoint(x: 6.5 * scale, y: 15.5 * scale))
-
-            case .closeCircle:
-                path.addEllipse(in: CGRect(x: 2 * scale, y: 2 * scale, width: 20 * scale, height: 20 * scale))
-                path.move(to: CGPoint(x: 9.5 * scale, y: 9.5 * scale))
-                path.addLine(to: CGPoint(x: 14.5 * scale, y: 14.5 * scale))
-                path.move(to: CGPoint(x: 14.5 * scale, y: 9.5 * scale))
-                path.addLine(to: CGPoint(x: 9.5 * scale, y: 14.5 * scale))
-
-            case .mail:
-                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 4.5 * scale, width: 19 * scale, height: 15 * scale), cornerSize: CGSize(width: 3.5 * scale, height: 3.5 * scale))
-                path.move(to: CGPoint(x: 5.5 * scale, y: 8 * scale))
-                path.addLine(to: CGPoint(x: 12 * scale, y: 12.5 * scale))
-                path.addLine(to: CGPoint(x: 18.5 * scale, y: 8 * scale))
-
-            case .lock:
-                path.addRoundedRect(in: CGRect(x: 3.5 * scale, y: 10 * scale, width: 17 * scale, height: 11 * scale), cornerSize: CGSize(width: 3.5 * scale, height: 3.5 * scale))
-                path.move(to: CGPoint(x: 7.5 * scale, y: 10 * scale))
-                path.addLine(to: CGPoint(x: 7.5 * scale, y: 7 * scale))
-                path.addArc(center: CGPoint(x: 12 * scale, y: 7 * scale), radius: 4.5 * scale, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-                path.addLine(to: CGPoint(x: 16.5 * scale, y: 10 * scale))
-                path.move(to: CGPoint(x: 12 * scale, y: 14 * scale))
-                path.addLine(to: CGPoint(x: 12 * scale, y: 17 * scale))
-
-            case .settings:
-                // Solar settings-linear exact curved 6-tooth gear
-                path.addEllipse(in: CGRect(x: 9 * scale, y: 9 * scale, width: 6 * scale, height: 6 * scale))
-                func pt(_ x: Double, _ y: Double) -> CGPoint {
-                    CGPoint(x: x * scale, y: y * scale)
-                }
-                path.move(to: pt(12.0005, 2))
-                path.addCurve(to: pt(13.7658, 2.15224), control1: pt(12.9324, 2), control2: pt(13.3983, 2))
-                path.addCurve(to: pt(14.8482, 3.23463), control1: pt(14.2559, 2.35523), control2: pt(14.6452, 2.74458))
-                path.addCurve(to: pt(14.9914, 4.09794), control1: pt(14.9409, 3.45833), control2: pt(14.9772, 3.71848))
-                path.addCurve(to: pt(15.7816, 5.45096), control1: pt(15.0122, 4.65566), control2: pt(15.2982, 5.17191))
-                path.addCurve(to: pt(17.3484, 5.4588), control1: pt(16.2649, 5.73002), control2: pt(16.855, 5.71959))
-                path.addCurve(to: pt(18.1676, 5.15109), control1: pt(17.6841, 5.28136), control2: pt(17.9276, 5.18269))
-                path.addCurve(to: pt(19.6462, 5.54727), control1: pt(18.6935, 5.08185), control2: pt(19.2254, 5.22436))
-                path.addCurve(to: pt(20.6607, 7), control1: pt(19.9618, 5.78945), control2: pt(20.1948, 6.19297))
-                path.addCurve(to: pt(21.4116, 8.60497), control1: pt(21.1267, 7.80703), control2: pt(21.3596, 8.21055))
-                path.addCurve(to: pt(21.0154, 10.0835), control1: pt(21.4808, 9.13087), control2: pt(21.3383, 9.66273))
-                path.addCurve(to: pt(20.3392, 10.6392), control1: pt(20.868, 10.2757), control2: pt(20.6608, 10.4371))
-                path.addCurve(to: pt(19.5626, 11.9999), control1: pt(19.8667, 10.9361), control2: pt(19.5626, 11.4418))
-                path.addCurve(to: pt(20.3392, 13.3608), control1: pt(19.5626, 12.558), control2: pt(19.8666, 13.0639))
-                path.addCurve(to: pt(21.0153, 13.9164), control1: pt(20.6607, 13.5628), control2: pt(20.8679, 13.7243))
-                path.addCurve(to: pt(21.4115, 15.395), control1: pt(21.3382, 14.3372), control2: pt(21.4807, 14.8691))
-                path.addCurve(to: pt(20.6606, 16.9999), control1: pt(21.3595, 15.7894), control2: pt(21.1266, 16.1929))
-                path.addCurve(to: pt(19.6461, 18.4527), control1: pt(20.1947, 17.807), control2: pt(19.9617, 18.2105))
-                path.addCurve(to: pt(18.1675, 18.8488), control1: pt(19.2253, 18.7756), control2: pt(18.6934, 18.9181))
-                path.addCurve(to: pt(17.3484, 18.5412), control1: pt(17.9275, 18.8172), control2: pt(17.6841, 18.7186))
-                path.addCurve(to: pt(15.7815, 18.549), control1: pt(16.8549, 18.2804), control2: pt(16.2648, 18.2699))
-                path.addCurve(to: pt(14.9914, 19.902), control1: pt(15.2982, 18.8281), control2: pt(15.0122, 19.3443))
-                path.addCurve(to: pt(14.8482, 20.7654), control1: pt(14.9772, 20.2815), control2: pt(14.9409, 20.5417))
-                path.addCurve(to: pt(13.7658, 21.8478), control1: pt(14.6452, 21.2554), control2: pt(14.2559, 21.6448))
-                path.addCurve(to: pt(12.0005, 22), control1: pt(13.3983, 22), control2: pt(12.9324, 22))
-                path.addCurve(to: pt(10.2351, 21.8478), control1: pt(11.0686, 22), control2: pt(10.6027, 22))
-                path.addCurve(to: pt(9.15272, 20.7654), control1: pt(9.74505, 21.6448), control2: pt(9.35571, 21.2554))
-                path.addCurve(to: pt(9.0096, 19.9021), control1: pt(9.06006, 20.5417), control2: pt(9.0238, 20.2815))
-                path.addCurve(to: pt(8.21939, 18.549), control1: pt(8.98874, 19.3443), control2: pt(8.70273, 18.8281))
-                path.addCurve(to: pt(6.65253, 18.5412), control1: pt(7.73605, 18.27), control2: pt(7.14596, 18.2804))
-                path.addCurve(to: pt(5.83333, 18.8489), control1: pt(6.31681, 18.7186), control2: pt(6.07338, 18.8173))
-                path.addCurve(to: pt(4.35475, 18.4527), control1: pt(5.30743, 18.9181), control2: pt(4.77557, 18.7756))
-                path.addCurve(to: pt(3.34022, 17), control1: pt(4.03913, 18.2106), control2: pt(3.80616, 17.807))
-                path.addCurve(to: pt(2.58938, 15.395), control1: pt(2.87428, 16.193), control2: pt(2.64131, 15.7894))
-                path.addCurve(to: pt(2.98557, 13.9165), control1: pt(2.52015, 14.8691), control2: pt(2.66266, 14.3373))
-                path.addCurve(to: pt(3.66167, 13.3608), control1: pt(3.13297, 13.7244), control2: pt(3.34013, 13.5629))
-                path.addCurve(to: pt(4.43835, 12), control1: pt(4.13424, 13.0639), control2: pt(4.43832, 12.5581))
-                path.addCurve(to: pt(3.66167, 10.639), control1: pt(4.43838, 11.4419), control2: pt(4.13429, 10.936))
-                path.addCurve(to: pt(2.98566, 10.0835), control1: pt(3.34019, 10.437), control2: pt(3.13305, 10.2756))
-                path.addCurve(to: pt(2.58948, 8.60491), control1: pt(2.66276, 9.66266), control2: pt(2.52025, 9.1308))
-                path.addCurve(to: pt(3.34032, 6.99993), control1: pt(2.64141, 8.21048), control2: pt(2.87438, 7.80697))
-                path.addCurve(to: pt(4.35485, 5.5472), control1: pt(3.80626, 6.1929), control2: pt(4.03923, 5.78938))
-                path.addCurve(to: pt(5.83342, 5.15102), control1: pt(4.77567, 5.22429), control2: pt(5.30753, 5.08178))
-                path.addCurve(to: pt(6.65268, 5.45876), control1: pt(6.07349, 5.18262), control2: pt(6.31693, 5.2813))
-                path.addCurve(to: pt(8.21943, 5.45093), control1: pt(7.14608, 5.71954), control2: pt(7.73612, 5.72996))
-                path.addCurve(to: pt(9.0096, 4.09799), control1: pt(8.70274, 5.17189), control2: pt(8.98875, 4.65568))
-                path.addCurve(to: pt(9.15272, 3.23463), control1: pt(9.02379, 3.7185), control2: pt(9.06005, 3.45834))
-                path.addCurve(to: pt(10.2351, 2.15224), control1: pt(9.35571, 2.74458), control2: pt(9.74505, 2.35523))
-                path.addCurve(to: pt(12.0005, 2), control1: pt(10.6027, 2), control2: pt(11.0686, 2))
-                path.closeSubpath()
-
-            case .chartSquare:
-                // Solar chart-square-linear
-                path.addRoundedRect(in: CGRect(x: 2.5 * scale, y: 2.5 * scale, width: 19 * scale, height: 19 * scale), cornerSize: CGSize(width: 5 * scale, height: 5 * scale))
-                path.move(to: CGPoint(x: 7.5 * scale, y: 17.5 * scale))
-                path.addLine(to: CGPoint(x: 7.5 * scale, y: 9.5 * scale))
-                path.move(to: CGPoint(x: 12 * scale, y: 17.5 * scale))
-                path.addLine(to: CGPoint(x: 12 * scale, y: 6.5 * scale))
-                path.move(to: CGPoint(x: 16.5 * scale, y: 17.5 * scale))
-                path.addLine(to: CGPoint(x: 16.5 * scale, y: 13 * scale))
-            }
-
-            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+            let path = SVGPathBuilder.buildPath(from: kind.svgPathData, scale: scale)
+            context.stroke(
+                path,
+                with: .color(color),
+                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+            )
         }
         .frame(width: size, height: size)
+    }
+}
+
+private enum SVGPathBuilder {
+    private enum Token {
+        case command(Character)
+        case number(Double)
+    }
+
+    static func buildPath(from svg: String, scale: CGFloat) -> Path {
+        let tokens = tokenize(svg)
+        var path = Path()
+        var current = CGPoint.zero
+        var subpathStart = CGPoint.zero
+        var activeCmd: Character = "M"
+        var idx = 0
+
+        func nextFloat() -> Double? {
+            guard idx < tokens.count else { return nil }
+            if case .number(let val) = tokens[idx] {
+                idx += 1
+                return val
+            }
+            return nil
+        }
+
+        func p(_ x: Double, _ y: Double) -> CGPoint {
+            CGPoint(x: x * scale, y: y * scale)
+        }
+
+        while idx < tokens.count {
+            if case .command(let cmd) = tokens[idx] {
+                activeCmd = cmd
+                idx += 1
+                if cmd == "Z" || cmd == "z" {
+                    path.closeSubpath()
+                    current = subpathStart
+                    continue
+                }
+            }
+
+            switch activeCmd {
+            case "M":
+                guard let x = nextFloat(), let y = nextFloat() else { break }
+                current = CGPoint(x: x, y: y)
+                subpathStart = current
+                path.move(to: p(x, y))
+                activeCmd = "L"
+
+            case "L":
+                guard let x = nextFloat(), let y = nextFloat() else { break }
+                current = CGPoint(x: x, y: y)
+                path.addLine(to: p(x, y))
+
+            case "H":
+                guard let x = nextFloat() else { break }
+                current.x = x
+                path.addLine(to: p(current.x, current.y))
+
+            case "V":
+                guard let y = nextFloat() else { break }
+                current.y = y
+                path.addLine(to: p(current.x, current.y))
+
+            case "C":
+                guard let x1 = nextFloat(), let y1 = nextFloat(),
+                      let x2 = nextFloat(), let y2 = nextFloat(),
+                      let x = nextFloat(), let y = nextFloat() else { break }
+                current = CGPoint(x: x, y: y)
+                path.addCurve(to: p(x, y), control1: p(x1, y1), control2: p(x2, y2))
+
+            default:
+                idx += 1
+            }
+        }
+
+        return path
+    }
+
+    private static func tokenize(_ svg: String) -> [Token] {
+        var result: [Token] = []
+        var numberBuffer = ""
+
+        func flushNumber() {
+            if !numberBuffer.isEmpty, let val = Double(numberBuffer) {
+                result.append(.number(val))
+            }
+            numberBuffer = ""
+        }
+
+        for ch in svg {
+            if "MLHVCZmlhvcz".contains(ch) {
+                flushNumber()
+                result.append(.command(ch.uppercased().first ?? ch))
+            } else if ch == "-" {
+                flushNumber()
+                numberBuffer.append(ch)
+            } else if ch == " " || ch == "," || ch == "\n" || ch == "\t" {
+                flushNumber()
+            } else if ch.isNumber || ch == "." {
+                numberBuffer.append(ch)
+            }
+        }
+        flushNumber()
+        return result
     }
 }

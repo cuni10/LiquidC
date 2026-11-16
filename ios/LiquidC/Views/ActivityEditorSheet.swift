@@ -2,16 +2,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Editor dedicado (separado de la vista de lectura) para crear o modificar actividades,
-/// crear categorías, redactar Markdown, subir PDFs/imágenes a Firebase Storage y Archivar (Soft Delete).
+/// crear categorías con selector de íconos Solar, redactar Markdown, subir PDFs/imágenes y Archivar.
 struct ActivityEditorSheet: View {
     @ObservedObject var store: FirestoreManager
     let existingActivity: ActivityItem?
+    var preselectedCategoryId: String? = nil
 
     @Environment(\.dismiss) private var dismiss
 
     @State private var name: String = ""
     @State private var selectedCategoryId: String = "cat_fisica"
     @State private var newCategoryName: String = ""
+    @State private var newCategoryIcon: String = "widget"
     @State private var markdownContent: String = ""
     @State private var attachments: [AttachmentItem] = []
     @State private var isShowingFileImporter = false
@@ -25,24 +27,58 @@ struct ActivityEditorSheet: View {
 
                     Picker("Categoría", selection: $selectedCategoryId) {
                         ForEach(store.activeCategories) { cat in
-                            Text(cat.name).tag(cat.id)
+                            HStack(spacing: 8) {
+                                SolarIcon(kind: SolarIconKind.forCategory(cat), size: 15, color: .neonLime)
+                                Text(cat.name)
+                            }
+                            .tag(cat.id)
                         }
                     }
                 }
 
-                Section("Crear Nueva Categoría (Opcional)") {
-                    HStack {
-                        TextField("Nombre de categoría...", text: $newCategoryName)
-                        Button("Crear") {
-                            store.createCategory(name: newCategoryName)
-                            if let last = store.activeCategories.last {
-                                selectedCategoryId = last.id
+                Section("Crear Nueva Categoría") {
+                    TextField("Nombre de categoría...", text: $newCategoryName)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(SolarIconKind.selectableCategoryIcons) { option in
+                                let isChosen = newCategoryIcon == option.key
+                                Button {
+                                    newCategoryIcon = option.key
+                                } label: {
+                                    SolarIcon(
+                                        kind: option.kind,
+                                        size: 18,
+                                        color: isChosen ? .liquidBlack : .onSurfaceVariant,
+                                        lineWidth: 1.8
+                                    )
+                                    .frame(width: 38, height: 38)
+                                    .background(
+                                        isChosen ? Color.neonLime : Color.surfaceContainerHigh,
+                                        in: Circle()
+                                    )
+                                    .overlay(
+                                        Circle().stroke(
+                                            isChosen ? Color.neonLime : Color.outlineVariantStroke,
+                                            lineWidth: 1
+                                        )
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
-                            newCategoryName = ""
                         }
-                        .disabled(newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .foregroundStyle(Color.neonLime)
+                        .padding(.vertical, 4)
                     }
+
+                    Button("Crear categoría") {
+                        store.createCategory(name: newCategoryName, icon: newCategoryIcon)
+                        if let last = store.activeCategories.last {
+                            selectedCategoryId = last.id
+                        }
+                        newCategoryName = ""
+                    }
+                    .disabled(newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .foregroundStyle(Color.neonLime)
                 }
 
                 Section("Rutina o Apuntes en Markdown") {
@@ -85,8 +121,6 @@ struct ActivityEditorSheet: View {
                         } label: {
                             Label("Archivar Actividad (Soft Delete)", systemImage: "archivebox")
                         }
-                    } footer: {
-                        Text("Oculta la actividad de la lista diaria pero conserva intactos todos sus registros históricos en la grilla #ccff11.")
                     }
                 }
             }
@@ -117,6 +151,8 @@ struct ActivityEditorSheet: View {
                     selectedCategoryId = existingActivity.categoryId
                     markdownContent = existingActivity.markdownContent
                     attachments = existingActivity.attachments
+                } else if let preselectedCategoryId {
+                    selectedCategoryId = preselectedCategoryId
                 } else if let firstCat = store.activeCategories.first {
                     selectedCategoryId = firstCat.id
                 }

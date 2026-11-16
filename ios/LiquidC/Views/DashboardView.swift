@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct DashboardView: View {
     @StateObject private var store = FirestoreManager()
@@ -8,10 +9,11 @@ struct DashboardView: View {
     @State private var readingActivity: ActivityItem?
     @State private var editingActivity: ActivityItem?
     @State private var isCreatingNewActivity = false
+    @State private var preselectedCategoryIdForNew: String? = nil
     @State private var isShowingSettings = false
+    @State private var isShowingArchived = false
     @State private var inspectedHistoryDate: Date?
     @State private var isShowingHistoryAlert = false
-    @State private var showArchivedSection = false
 
     @State private var loginEmail: String = "cuticraft@gmail.com"
     @State private var loginPassword: String = ""
@@ -52,21 +54,41 @@ struct DashboardView: View {
                             isShowingHistoryAlert = true
                         }
 
-                        ForEach(store.activeCategories) { category in
+                        ForEach(store.visibleDashboardCategories) { category in
                             categorySection(for: category)
+                                .opacity(store.draggingCategoryId == category.id ? 0.55 : 1.0)
+                                .onDrag {
+                                    store.draggingCategoryId = category.id
+                                    return NSItemProvider(object: category.id as NSString)
+                                }
+                                .onDrop(
+                                    of: [.text],
+                                    delegate: CategoryDropDelegate(targetId: category.id, store: store)
+                                )
                         }
-
-                        archivedSection
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 24)
+                }
+                .onDrop(of: [.text], isTargeted: nil) { _ in
+                    store.draggingCategoryId = nil
+                    return false
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     LiquidGlassTopBar(
                         store: store,
-                        onOpenNewActivity: { isCreatingNewActivity = true },
+                        onOpenNewActivity: {
+                            preselectedCategoryIdForNew = nil
+                            isCreatingNewActivity = true
+                        },
                         onOpenSettings: { isShowingSettings = true }
+                    )
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    LiquidGlassBottomBar(
+                        store: store,
+                        onOpenArchived: { isShowingArchived = true }
                     )
                 }
             } else {
@@ -86,10 +108,17 @@ struct DashboardView: View {
             ActivityEditorSheet(store: store, existingActivity: act)
         }
         .sheet(isPresented: $isCreatingNewActivity) {
-            ActivityEditorSheet(store: store, existingActivity: nil)
+            ActivityEditorSheet(
+                store: store,
+                existingActivity: nil,
+                preselectedCategoryId: preselectedCategoryIdForNew
+            )
         }
         .sheet(isPresented: $isShowingSettings) {
             AuthSettingsSheet(store: store, wallpaperStore: wallpaperStore)
+        }
+        .sheet(isPresented: $isShowingArchived) {
+            ArchivedActivitiesSheet(store: store)
         }
         .alert(
             inspectedHistoryDate.map { LogicalDateService.isoDateString(from: $0) } ?? "",
@@ -183,7 +212,7 @@ struct DashboardView: View {
                 } label: {
                     HStack(spacing: 8) {
                         SolarIcon(
-                            kind: SolarIconKind.forCategory(category.id),
+                            kind: SolarIconKind.forCategory(category),
                             size: 16,
                             color: isFiltered ? .neonLime : .onSurfaceVariant
                         )
@@ -198,6 +227,7 @@ struct DashboardView: View {
                 Spacer()
 
                 Button {
+                    preselectedCategoryIdForNew = category.id
                     isCreatingNewActivity = true
                 } label: {
                     Image(systemName: "plus")
@@ -222,6 +252,7 @@ struct DashboardView: View {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .stroke(isFiltered ? Color.neonLime.opacity(0.45) : Color.outlineVariantStroke, lineWidth: 1)
         )
+        .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     @ViewBuilder
@@ -297,39 +328,71 @@ struct DashboardView: View {
                 .stroke(Color.outlineVariantStroke.opacity(0.6), lineWidth: 1)
         )
     }
+}
 
-    @ViewBuilder
-    private var archivedSection: some View {
-        if !store.archivedActivities.isEmpty {
-            DisclosureGroup(isExpanded: $showArchivedSection) {
-                VStack(spacing: 8) {
+private struct CategoryDropDelegate: DropDelegate {
+    let targetId: String
+    let store: FirestoreManager
+
+    func dropEntered(info: DropInfo) {
+        let target = targetId
+        let storeRef = store
+        Task { @MainActor in
+            guard let source = storeRef.draggingCategoryId, source != target else { return }
+            withAnimation(.snappy(duration: 0.22)) {
+                storeRef.moveCategory(fromId: source, toId: target)
+            }
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let storeRef = store
+        Task { @MainActor in
+            storeRef.persistCategoryOrder()
+            storeRef.draggingCategoryId = nil
+        }
+        return true
+    }
+}
+
+private struct ArchivedActivitiesSheet: View {
+    @ObservedObject var store: FirestoreManager
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if store.archivedActivities.isEmpty {
+                    Text("—")
+                        .foregroundStyle(.secondary)
+                } else {
                     ForEach(store.archivedActivities) { archived in
                         HStack {
                             Text(archived.name)
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color.onSurfaceVariant)
+                                .foregroundStyle(Color.onSurface)
                             Spacer()
                             Button("Reactivar") {
                                 store.setActivityArchived(archived.id, isArchived: false)
                             }
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Color.neonLime)
                         }
-                        .padding(.vertical, 5)
                     }
                 }
-                .padding(.top, 6)
-            } label: {
-                HStack(spacing: 7) {
-                    SolarIcon(kind: .archive, size: 14, color: .onSurfaceVariant)
-                    Text("\(store.archivedActivities.count)")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.onSurfaceVariant)
+            }
+            .navigationTitle("Archivadas")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("OK") { dismiss() }
+                        .foregroundStyle(Color.neonLime)
                 }
             }
-            .padding(14)
-            .background(Color.liquidCardSurface, in: RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.outlineVariantStroke, lineWidth: 1))
         }
+        .preferredColorScheme(.dark)
     }
 }

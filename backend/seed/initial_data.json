@@ -8,6 +8,7 @@
     {
       "id": "cat_fisica",
       "name": "Actividad Física",
+      "icon": "dumbbell",
       "order": 1,
       "isArchived": false,
       "createdAt": "2026-11-15T20:00:00Z"
@@ -15,6 +16,7 @@
     {
       "id": "cat_pc",
       "name": "PC / Creación y Desarrollo",
+      "icon": "code_square",
       "order": 2,
       "isArchived": false,
       "createdAt": "2026-11-15T20:00:00Z"
@@ -22,6 +24,7 @@
     {
       "id": "cat_estudio",
       "name": "Estudio",
+      "icon": "book_bookmark",
       "order": 3,
       "isArchived": false,
       "createdAt": "2026-11-15T20:00:00Z"
