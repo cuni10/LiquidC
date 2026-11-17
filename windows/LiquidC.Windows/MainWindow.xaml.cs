@@ -4,13 +4,13 @@ using System.Runtime.InteropServices;
 using LiquidC.Windows.Core.Models;
 using LiquidC.Windows.Core.Services;
 using LiquidC.Windows.ViewModels;
+using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -29,16 +29,12 @@ public sealed partial class MainWindow : Window
     private const double DefaultWindowDipWidth = 1240.0;
     private const double DefaultWindowDipHeight = 780.0;
 
-    private static readonly SolidColorBrush HoverBorderBrush = new(global::Windows.UI.Color.FromArgb(170, 184, 245, 0));
-
     private IntPtr _hWnd;
     private SubclassProc? _subclassDelegate;
+    private bool _scrollEdgeBlursInitialized;
 
-    private readonly Border[] _gridCellBorders = new Border[DashboardViewModel.DesktopGridWeeks * DashboardViewModel.DaysPerWeek];
-    private readonly TextBlock?[] _gridCellLetters = new TextBlock?[DashboardViewModel.DesktopGridWeeks * DashboardViewModel.DaysPerWeek];
     private readonly Dictionary<string, FrameworkElement> _categoryCardPool = [];
     private int _currentCategoryColumns = -1;
-    private Border? _pressedCellBorder;
 
     public DashboardViewModel ViewModel { get; }
 
@@ -51,7 +47,9 @@ public sealed partial class MainWindow : Window
         ViewModel.CategoryPanelsUpdated += OnCategoryPanelsUpdated;
         ViewModel.CategoryFilterChanged += OnCategoryFilterChanged;
 
-        InitializeActivityGridVisuals();
+        ActivityMatrix.CellTapped += OnActivityMatrixCellTappedAsync;
+        RootGrid.Loaded += (_, _) => ConfigureScrollEdgeBlurs();
+
         ConfigureWindowAndBackdrop();
         _ = InitializeViewModelAndWallpaperAsync();
     }
@@ -77,139 +75,68 @@ public sealed partial class MainWindow : Window
         this.Closed += (_, _) => DetachMinMaxWindowSubclass();
     }
 
-    private void InitializeActivityGridVisuals()
+    private void ConfigureScrollEdgeBlurs()
     {
-        ActivityGridCanvas.ColumnDefinitions.Clear();
-        ActivityGridCanvas.RowDefinitions.Clear();
-        ActivityGridCanvas.Children.Clear();
+        if (_scrollEdgeBlursInitialized) return;
+        _scrollEdgeBlursInitialized = true;
 
-        for (int c = 0; c < DashboardViewModel.DesktopGridWeeks; c++)
-        {
-            ActivityGridCanvas.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
-        }
-        for (int r = 0; r < DashboardViewModel.DaysPerWeek; r++)
-        {
-            ActivityGridCanvas.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
-        }
+        AttachEdgeBlur(TopEdgeBlurHost, topOpaque: true);
+        AttachEdgeBlur(BottomEdgeBlurHost, topOpaque: false);
+    }
 
-        for (int idx = 0; idx < _gridCellBorders.Length; idx++)
+    private static void AttachEdgeBlur(FrameworkElement host, bool topOpaque)
+    {
+        try
         {
-            int col = idx / DashboardViewModel.DaysPerWeek;
-            int row = idx % DashboardViewModel.DaysPerWeek;
+            Compositor compositor = ElementCompositionPreview.GetElementVisual(host).Compositor;
 
-            var cellBorder = new Border
+            var blurEffect = new GaussianBlurEffect
             {
-                Width = 22,
-                Height = 22,
-                CornerRadius = new CornerRadius(5),
-                BorderThickness = new Thickness(1.15),
-                Tag = idx
+                Name = "EdgeBlur",
+                BlurAmount = 14.0f,
+                BorderMode = EffectBorderMode.Soft,
+                Source = new CompositionEffectSourceParameter("backdrop")
             };
 
-            if (col == DashboardViewModel.DesktopGridWeeks - 1)
+            CompositionEffectFactory factory = compositor.CreateEffectFactory(blurEffect);
+            CompositionEffectBrush blurBrush = factory.CreateBrush();
+            CompositionBackdropBrush backdrop = compositor.CreateBackdropBrush();
+            blurBrush.SetSourceParameter("backdrop", backdrop);
+
+            CompositionLinearGradientBrush maskGradient = compositor.CreateLinearGradientBrush();
+            maskGradient.MappingMode = CompositionMappingMode.Relative;
+            maskGradient.StartPoint = new Vector2(0f, 0f);
+            maskGradient.EndPoint = new Vector2(0f, 1f);
+
+            if (topOpaque)
             {
-                var letterTb = new TextBlock
-                {
-                    FontSize = 9,
-                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    UseLayoutRounding = true
-                };
-                cellBorder.Child = letterTb;
-                _gridCellLetters[idx] = letterTb;
+                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(0.0f, global::Windows.UI.Color.FromArgb(255, 0, 0, 0)));
+                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(0.55f, global::Windows.UI.Color.FromArgb(220, 0, 0, 0)));
+                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(1.0f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
+            }
+            else
+            {
+                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(0.0f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
+                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(0.45f, global::Windows.UI.Color.FromArgb(215, 0, 0, 0)));
+                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(1.0f, global::Windows.UI.Color.FromArgb(255, 0, 0, 0)));
             }
 
-            cellBorder.PointerEntered += OnGridCellPointerEntered;
-            cellBorder.PointerExited += OnGridCellPointerExited;
-            cellBorder.PointerPressed += OnGridCellPointerPressed;
-            cellBorder.PointerReleased += OnGridCellPointerReleased;
+            CompositionMaskBrush maskBrush = compositor.CreateMaskBrush();
+            maskBrush.Source = blurBrush;
+            maskBrush.Mask = maskGradient;
 
-            Grid.SetColumn(cellBorder, col);
-            Grid.SetRow(cellBorder, row);
-            ActivityGridCanvas.Children.Add(cellBorder);
-            _gridCellBorders[idx] = cellBorder;
+            SpriteVisual sprite = compositor.CreateSpriteVisual();
+            sprite.RelativeSizeAdjustment = Vector2.One;
+            sprite.Brush = maskBrush;
+            ElementCompositionPreview.SetElementChildVisual(host, sprite);
+        }
+        catch
+        {
         }
     }
 
-    private void SyncActivityGridVisuals()
+    private async void OnActivityMatrixCellTappedAsync(GridCellViewModel cell)
     {
-        for (int idx = 0; idx < _gridCellBorders.Length; idx++)
-        {
-            GridCellViewModel vm = ViewModel.GridCells[idx];
-            Border border = _gridCellBorders[idx];
-
-            border.Background = vm.CellFillBrush;
-            border.BorderBrush = vm.CellBorderBrush;
-            border.Opacity = vm.CellOpacity;
-
-            TextBlock? letterTb = _gridCellLetters[idx];
-            if (letterTb is not null)
-            {
-                letterTb.Text = vm.DayLetter;
-                letterTb.Foreground = vm.DayLetterForeground;
-            }
-        }
-    }
-
-    private void OnActivityGridHostSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        double avail = e.NewSize.Width;
-        if (avail <= 0) return;
-
-        double scale = avail / 1036.0;
-        ActivityGridScale.ScaleX = scale;
-        ActivityGridScale.ScaleY = scale;
-
-        double targetHeight = Math.Round(178.0 * scale);
-        if (Math.Abs(ActivityGridHost.Height - targetHeight) > 0.5)
-        {
-            ActivityGridHost.Height = targetHeight;
-        }
-    }
-
-    private void OnGridCellPointerEntered(object sender, PointerRoutedEventArgs e)
-    {
-        if (sender is not Border { Tag: int idx } border) return;
-        GridCellViewModel cell = ViewModel.GridCells[idx];
-        ToolTipService.SetToolTip(border, cell.DateFormatted);
-        if (!cell.IsFuture)
-        {
-            border.BorderBrush = HoverBorderBrush;
-            border.Opacity = Math.Min(1.0, cell.CellOpacity + 0.16);
-        }
-    }
-
-    private void OnGridCellPointerExited(object sender, PointerRoutedEventArgs e)
-    {
-        if (sender is not Border { Tag: int idx } border) return;
-        GridCellViewModel cell = ViewModel.GridCells[idx];
-        border.BorderBrush = cell.CellBorderBrush;
-        border.Opacity = cell.CellOpacity;
-        if (_pressedCellBorder == border)
-        {
-            _pressedCellBorder = null;
-        }
-    }
-
-    private void OnGridCellPointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (sender is Border { Tag: int idx } border && !ViewModel.GridCells[idx].IsFuture)
-        {
-            _pressedCellBorder = border;
-        }
-    }
-
-    private async void OnGridCellPointerReleased(object sender, PointerRoutedEventArgs e)
-    {
-        if (sender is not Border { Tag: int idx } border || _pressedCellBorder != border)
-        {
-            _pressedCellBorder = null;
-            return;
-        }
-        _pressedCellBorder = null;
-
-        GridCellViewModel cell = ViewModel.GridCells[idx];
         if (cell.IsFuture) return;
 
         ViewModel.SelectGridDate(cell.Date);
@@ -237,7 +164,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void OnGridCellsUpdated() => SyncActivityGridVisuals();
+    private void OnGridCellsUpdated() => ActivityMatrix.UpdateCells(ViewModel.GridCells);
 
     private void OnCategoryPanelsUpdated() => SyncCategoryCards();
 
@@ -451,15 +378,26 @@ public sealed partial class MainWindow : Window
         string customPath = ViewModel.DeviceSettings.LocalWallpaperPath;
         if (!string.IsNullOrWhiteSpace(customPath) && File.Exists(customPath))
         {
-            WallpaperImage.Source = new BitmapImage(new Uri(customPath));
+            WallpaperImage.Source = LoadOptimizedBitmap(customPath);
             return;
         }
 
-        string defaultPath = Path.Combine(AppContext.BaseDirectory, "Assets", "default_pc_dark.png");
+        string defaultPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "default_pc_dark.png");
         if (File.Exists(defaultPath))
         {
-            WallpaperImage.Source = new BitmapImage(new Uri(defaultPath));
+            WallpaperImage.Source = LoadOptimizedBitmap(defaultPath);
         }
+    }
+
+    private static BitmapImage LoadOptimizedBitmap(string filePath)
+    {
+        var bmp = new BitmapImage
+        {
+            DecodePixelType = DecodePixelType.Logical,
+            DecodePixelWidth = 1440,
+            UriSource = new Uri(filePath)
+        };
+        return bmp;
     }
 
     private async void OnLoginSubmitClick(object sender, RoutedEventArgs e)
@@ -645,7 +583,7 @@ public sealed partial class MainWindow : Window
                 var strokeColor = active
                     ? ColorHelper.FromArgb(255, 13, 14, 18)
                     : ColorHelper.FromArgb(255, 148, 153, 166);
-                btn.Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(key), strokeColor, 16, 1.6);
+                btn.Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(key), strokeColor, 18, 1.75);
             }
         }
 
@@ -765,7 +703,7 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var rootPanel = new StackPanel { Spacing = 10, MinWidth = 420 };
+        var rootPanel = new StackPanel { Spacing = 10, Width = 420, UseLayoutRounding = true };
         rootPanel.Children.Add(nameBox);
         rootPanel.Children.Add(catSelectRow);
         rootPanel.Children.Add(iconPickerGrid);
@@ -777,6 +715,7 @@ public sealed partial class MainWindow : Window
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
+            UseLayoutRounding = true,
             Title = existing is null ? "Nueva" : existing.Name,
             Content = new ScrollViewer
             {
@@ -885,13 +824,13 @@ public sealed partial class MainWindow : Window
 
                 var iconCycleBtn = new Button
                 {
-                    Width = 32,
-                    Height = 32,
+                    Width = 34,
+                    Height = 34,
                     Padding = new Thickness(0),
                     Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
                     Background = new SolidColorBrush(ColorHelper.FromArgb(255, 30, 33, 41)),
                     BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(70, 255, 255, 255)),
-                    Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(currentKey), ColorHelper.FromArgb(255, 184, 245, 0), 15, 1.6)
+                    Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(currentKey), ColorHelper.FromArgb(255, 184, 245, 0), 18, 1.75)
                 };
                 ToolTipService.SetToolTip(iconCycleBtn, "Cambiar ícono");
 
@@ -904,7 +843,7 @@ public sealed partial class MainWindow : Window
                     }
                     SolarIconOption nextOpt = SolarCategoryIcons.Options[(curIdx + 1) % SolarCategoryIcons.Options.Count];
                     currentKey = nextOpt.Key;
-                    iconCycleBtn.Content = CreateSolarIconElement(nextOpt.PathData, ColorHelper.FromArgb(255, 184, 245, 0), 15, 1.6);
+                    iconCycleBtn.Content = CreateSolarIconElement(nextOpt.PathData, ColorHelper.FromArgb(255, 184, 245, 0), 18, 1.75);
                     await ViewModel.UpdateCategoryIconAsync(cat.Id, nextOpt.Key);
                 };
 
@@ -1000,7 +939,7 @@ public sealed partial class MainWindow : Window
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 239, 68, 68))
         };
 
-        var panel = new StackPanel { Spacing = 14, MinWidth = 380 };
+        var panel = new StackPanel { Spacing = 14, Width = 380, UseLayoutRounding = true };
         panel.Children.Add(pickWallpaperBtn);
         panel.Children.Add(dimmingSlider);
         panel.Children.Add(new Border
@@ -1026,6 +965,7 @@ public sealed partial class MainWindow : Window
         var dialog = new ContentDialog
         {
             XamlRoot = RootGrid.XamlRoot,
+            UseLayoutRounding = true,
             Title = "Ajustes",
             Content = new ScrollViewer
             {
@@ -1068,23 +1008,26 @@ public sealed partial class MainWindow : Window
     private static FrameworkElement CreateSolarIconElement(
         string pathData,
         global::Windows.UI.Color strokeColor,
-        double boxSize = 16,
-        double strokeThickness = 1.6)
+        double boxSize = 18,
+        double strokeThickness = 1.75)
     {
         string scaledData = SolarCategoryIcons.ScalePathData(pathData, boxSize);
-        string hex = $"#{strokeColor.A:X2}{strokeColor.R:X2}{strokeColor.G:X2}{strokeColor.B:X2}";
-        string widthStr = boxSize.ToString(CultureInfo.InvariantCulture);
-        string thickStr = strokeThickness.ToString(CultureInfo.InvariantCulture);
-        string escapedData = System.Security.SecurityElement.Escape(scaledData) ?? scaledData;
-
-        string xaml =
-            "<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
-            $"Width='{widthStr}' Height='{widthStr}' Data='{escapedData}' " +
-            $"Stroke='{hex}' StrokeThickness='{thickStr}' " +
-            "StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' " +
-            "UseLayoutRounding='True' />";
-
-        return (FrameworkElement)XamlReader.Load(xaml);
+        var path = new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Width = boxSize,
+            Height = boxSize,
+            Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), scaledData),
+            Stroke = new SolidColorBrush(strokeColor),
+            StrokeThickness = strokeThickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Stretch = Stretch.None,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            UseLayoutRounding = true
+        };
+        return path;
     }
 
     private delegate IntPtr SubclassProc(

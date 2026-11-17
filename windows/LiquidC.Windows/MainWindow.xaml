@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:LiquidC.Windows.ViewModels"
     xmlns:models="using:LiquidC.Windows.Core.Models"
+    xmlns:controls="using:LiquidC.Windows.Controls"
     Title="LiquidC">
 
     <Grid x:Name="RootGrid" Background="{x:Null}" UseLayoutRounding="True">
@@ -149,11 +150,11 @@
                                                     Tag="{x:Bind Model}"
                                                     Click="OnOpenReadOnlyMarkdownClick"
                                                     VerticalAlignment="Center">
-                                                <Path Width="15"
-                                                      Height="15"
-                                                      Data="{x:Bind vm:SolarSystemIcons.Doc15}"
+                                                <Path Width="16"
+                                                      Height="16"
+                                                      Data="{x:Bind vm:SolarSystemIcons.Doc16}"
                                                       Stroke="{StaticResource NeonLimeBrush}"
-                                                      StrokeThickness="1.55"
+                                                      StrokeThickness="1.6"
                                                       StrokeStartLineCap="Round"
                                                       StrokeEndLineCap="Round"
                                                       StrokeLineJoin="Round"
@@ -359,15 +360,106 @@
                 </Grid>
             </Border>
 
-            <!-- ZONA 2: MAIN WORKSPACE (Top Bar + Grilla de Actividad Superior + Categorías Uniformes) -->
-            <Grid Grid.Column="1" Padding="24,38,24,24" RowSpacing="20" MaxWidth="1260">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
+            <!-- ZONA 2: MAIN WORKSPACE (Scroll debajo + Bordes Frosted Blur + Top Bar flotante) -->
+            <Grid Grid.Column="1" MaxWidth="1260">
 
-                <!-- Top Liquid Glass Header -->
-                <Grid Grid.Row="0">
+                <!-- Contenido Principal Scrollable de borde a borde vertical -->
+                <ScrollViewer x:Name="WorkspaceScrollViewer"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="18" Padding="24,96,24,56">
+
+                        <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR -->
+                        <Grid>
+                            <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
+                            <Border BorderBrush="{StaticResource OutlineVariantBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="24"
+                                    Background="Transparent"
+                                    IsHitTestVisible="False" />
+                            <StackPanel Margin="18" Spacing="14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                        <Path Width="16"
+                                              Height="16"
+                                              Data="{x:Bind vm:SolarSystemIcons.Chart16}"
+                                              Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                              StrokeThickness="1.6"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              UseLayoutRounding="True" />
+                                        <TextBlock Text="ACTIVIDAD"
+                                                   FontSize="12"
+                                                   FontWeight="Bold"
+                                                   CharacterSpacing="80"
+                                                   Foreground="{StaticResource OnSurfaceVariantBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+
+                                    <Ellipse Grid.Column="1"
+                                             Width="9"
+                                             Height="9"
+                                             Fill="{x:Bind ViewModel.SyncDotBrush, Mode=OneWay}"
+                                             VerticalAlignment="Center"
+                                             UseLayoutRounding="False" />
+                                </Grid>
+
+                                <!-- Grilla Composition GPU anti-aliased (MeasureOverride exacto sin desbordar abajo) -->
+                                <controls:ActivityMatrixPanel x:Name="ActivityMatrix"
+                                                              HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- REJILLA BENTO DE CATEGORÍAS CON POOL Y ALTURA COMPLETA DEL CONTENIDO -->
+                        <Grid x:Name="CategoriesHostGrid"
+                              ColumnSpacing="16"
+                              RowSpacing="16"
+                              SizeChanged="OnCategoriesHostSizeChanged" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Borde Superior con Desenfoque Progresivo al hacer Scroll -->
+                <Grid VerticalAlignment="Top"
+                      Height="94"
+                      Margin="0,0,14,0"
+                      IsHitTestVisible="False">
+                    <Border x:Name="TopEdgeBlurHost" IsHitTestVisible="False" />
+                    <Border IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                <GradientStop Color="#E60D0E12" Offset="0.0" />
+                                <GradientStop Color="#880D0E12" Offset="0.55" />
+                                <GradientStop Color="#000D0E12" Offset="1.0" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                </Grid>
+
+                <!-- Borde Inferior con Desenfoque Progresivo al hacer Scroll -->
+                <Grid VerticalAlignment="Bottom"
+                      Height="52"
+                      Margin="0,0,14,0"
+                      IsHitTestVisible="False">
+                    <Border x:Name="BottomEdgeBlurHost" IsHitTestVisible="False" />
+                    <Border IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                <GradientStop Color="#000D0E12" Offset="0.0" />
+                                <GradientStop Color="#7A0D0E12" Offset="0.48" />
+                                <GradientStop Color="#EB0D0E12" Offset="1.0" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                </Grid>
+
+                <!-- Top Liquid Glass Header flotando sobre el borde desenfocado -->
+                <Grid VerticalAlignment="Top" Padding="24,38,24,0">
                     <Grid HorizontalAlignment="Center"
                           VerticalAlignment="Center">
                         <Border CornerRadius="22" Background="{StaticResource LiquidGlassHeaderAcrylicBrush}" />
@@ -431,81 +523,6 @@
                               UseLayoutRounding="True" />
                     </Button>
                 </Grid>
-
-                <!-- Contenido Principal: Activity Grid GPU-escalada + Categorías Auto-Height -->
-                <ScrollViewer Grid.Row="1"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Spacing="18" Padding="0,0,0,12">
-
-                        <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR -->
-                        <Grid>
-                            <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
-                            <Border BorderBrush="{StaticResource OutlineVariantBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="24"
-                                    Background="Transparent"
-                                    IsHitTestVisible="False" />
-                            <StackPanel Margin="18" Spacing="14">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                                        <Path Width="16"
-                                              Height="16"
-                                              Data="{x:Bind vm:SolarSystemIcons.Chart16}"
-                                              Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                              StrokeThickness="1.6"
-                                              StrokeStartLineCap="Round"
-                                              StrokeEndLineCap="Round"
-                                              StrokeLineJoin="Round"
-                                              UseLayoutRounding="True" />
-                                        <TextBlock Text="ACTIVIDAD"
-                                                   FontSize="12"
-                                                   FontWeight="Bold"
-                                                   CharacterSpacing="80"
-                                                   Foreground="{StaticResource OnSurfaceVariantBrush}"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
-
-                                    <Ellipse Grid.Column="1"
-                                             Width="9"
-                                             Height="9"
-                                             Fill="{x:Bind ViewModel.SyncDotBrush, Mode=OneWay}"
-                                             VerticalAlignment="Center"
-                                             UseLayoutRounding="False" />
-                                </Grid>
-
-                                <!-- Grilla plana GPU (280 Border ligeros escalados vía ScaleTransform sin Viewbox/ItemsControl) -->
-                                <Grid x:Name="ActivityGridHost"
-                                      HorizontalAlignment="Stretch"
-                                      VerticalAlignment="Top"
-                                      SizeChanged="OnActivityGridHostSizeChanged">
-                                    <Grid x:Name="ActivityGridCanvas"
-                                          Width="1036"
-                                          Height="178"
-                                          HorizontalAlignment="Left"
-                                          VerticalAlignment="Top"
-                                          RowSpacing="4"
-                                          ColumnSpacing="4">
-                                        <Grid.RenderTransform>
-                                            <ScaleTransform x:Name="ActivityGridScale" ScaleX="1" ScaleY="1" />
-                                        </Grid.RenderTransform>
-                                    </Grid>
-                                </Grid>
-                            </StackPanel>
-                        </Grid>
-
-                        <!-- REJILLA BENTO DE CATEGORÍAS CON POOL Y ALTURA COMPLETA DEL CONTENIDO -->
-                        <Grid x:Name="CategoriesHostGrid"
-                              ColumnSpacing="16"
-                              RowSpacing="16"
-                              SizeChanged="OnCategoriesHostSizeChanged" />
-                    </StackPanel>
-                </ScrollViewer>
             </Grid>
 
             <!-- ZONA 3: PANEL INSPECTOR DERECHO DE SOLO LECTURA (Markdown) -->
