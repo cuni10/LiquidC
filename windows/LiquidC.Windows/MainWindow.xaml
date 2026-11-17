@@ -680,27 +680,28 @@
                         Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
                         IsHitTestVisible="False" />
 
-                <!-- Contenido scrollable + desenfoque en todo el ancho del panel recortado a CornerRadius=24 -->
+                <!-- Contenido scrollable + desenfoque extendido en todo el ancho del panel recortado a CornerRadius=24 -->
                 <Grid x:Name="ModalScrollClipHost" UseLayoutRounding="False">
                     <ScrollViewer x:Name="ModalBodyScrollViewer"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
-                                  MaxHeight="620">
+                                  MaxHeight="620"
+                                  SizeChanged="OnModalBodyScrollMetricsChanged">
                         <ContentControl x:Name="ModalBodyHost"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch"
-                                        Padding="22,68,20,66" />
+                                        Padding="22,74,20,72" />
                     </ScrollViewer>
 
                     <Border x:Name="ModalTopEdgeBlurHost"
                             VerticalAlignment="Top"
-                            Height="74"
+                            Height="98"
                             Margin="0"
                             IsHitTestVisible="False" />
 
                     <Border x:Name="ModalBottomEdgeBlurHost"
                             VerticalAlignment="Bottom"
-                            Height="72"
+                            Height="92"
                             Margin="0"
                             IsHitTestVisible="False" />
                 </Grid>
@@ -718,15 +719,22 @@
                                    VerticalAlignment="Center" />
                     </StackPanel>
 
-                    <Button x:Name="LiquidModalCloseBtn"
-                            Width="32"
-                            Height="32"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Style="{StaticResource LiquidCircleButtonStyle}"
-                            Background="{StaticResource LiquidGlassButtonBrush}"
-                            BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
-                            Click="OnLiquidModalCloseClick">
+                    <Grid Width="32"
+                          Height="32"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Center">
+                        <Grid x:Name="ModalCloseGlassHost"
+                              Width="32"
+                              Height="32"
+                              IsHitTestVisible="False" />
+
+                        <Button x:Name="LiquidModalCloseBtn"
+                                Width="32"
+                                Height="32"
+                                Style="{StaticResource LiquidCircleButtonStyle}"
+                                Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                                BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                                Click="OnLiquidModalCloseClick">
                         <Grid Width="14"
                               Height="14"
                               UseLayoutRounding="False"
@@ -756,7 +764,8 @@
                                 </Rectangle.RenderTransform>
                             </Rectangle>
                         </Grid>
-                    </Button>
+                        </Button>
+                    </Grid>
                 </Grid>
 
                 <!-- Pie flotando sobre el borde desenfocado inferior -->

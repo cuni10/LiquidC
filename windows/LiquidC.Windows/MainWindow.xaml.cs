@@ -144,6 +144,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
+        LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle");
         LiquidGlassSurface.AttachModalScrollEdge(ModalTopEdgeBlurHost, fromTop: true);
         LiquidGlassSurface.AttachModalScrollEdge(ModalBottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.FlushDiagnosticLog();
@@ -547,9 +548,10 @@ public sealed partial class MainWindow : Window
             body: panel,
             buildFooter: footer =>
             {
-                Button closeBtn = CreateGlassPillButton("Cerrar");
-                closeBtn.Click += (_, _) => CloseLiquidModal(accepted: false);
-                footer.Children.Add(closeBtn);
+                footer.Children.Add(CreateFloatingGlassPillButton(
+                    "Cerrar",
+                    isPrimary: false,
+                    onClick: () => CloseLiquidModal(accepted: false)));
             });
     }
 
@@ -1040,14 +1042,14 @@ public sealed partial class MainWindow : Window
             body: panel,
             buildFooter: footer =>
             {
-                Button cancelBtn = CreateGlassPillButton("Cancelar");
-                cancelBtn.Click += (_, _) => CloseLiquidModal(accepted: false);
-
-                Button saveBtn = CreateGlassPillButton("Guardar", isPrimary: true);
-                saveBtn.Click += (_, _) => CloseLiquidModal(accepted: true);
-
-                footer.Children.Add(cancelBtn);
-                footer.Children.Add(saveBtn);
+                footer.Children.Add(CreateFloatingGlassPillButton(
+                    "Cancelar",
+                    isPrimary: false,
+                    onClick: () => CloseLiquidModal(accepted: false)));
+                footer.Children.Add(CreateFloatingGlassPillButton(
+                    "Guardar",
+                    isPrimary: true,
+                    onClick: () => CloseLiquidModal(accepted: true)));
             });
 
         if (logoutRequested)
@@ -1087,8 +1089,9 @@ public sealed partial class MainWindow : Window
         buildFooter(ModalFooterPanel);
 
         LiquidModalOverlay.Visibility = Visibility.Visible;
+        LiquidModalOverlay.UpdateLayout();
+        UpdateModalScrollBlurVisibility();
         ModalBodyScrollViewer.ChangeView(0, 0, 1, disableAnimation: true);
-        AnimateLiquidModalOpen();
         LiquidModalCloseBtn.Focus(FocusState.Programmatic);
 
         return tcs.Task;
@@ -1108,23 +1111,48 @@ public sealed partial class MainWindow : Window
         tcs?.TrySetResult(accepted);
     }
 
-    private void AnimateLiquidModalOpen()
+    private void OnModalBodyScrollMetricsChanged(object sender, SizeChangedEventArgs e)
     {
-        try
-        {
-            Visual visual = ElementCompositionPreview.GetElementVisual(LiquidModalCard);
-            Compositor compositor = visual.Compositor;
-            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1.0f), new Vector2(0.30f, 1.0f));
+        UpdateModalScrollBlurVisibility();
+    }
 
-            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.InsertKeyFrame(0.0f, 0.0f);
-            opacityAnim.InsertKeyFrame(1.0f, 1.0f, ease);
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(160);
-            visual.StartAnimation("Opacity", opacityAnim);
-        }
-        catch
+    private void UpdateModalScrollBlurVisibility()
+    {
+        Visibility edgeVis = ModalBodyScrollViewer.ScrollableHeight > 1.0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ModalTopEdgeBlurHost.Visibility = edgeVis;
+        ModalBottomEdgeBlurHost.Visibility = edgeVis;
+    }
+
+    private static Grid CreateFloatingGlassPillButton(string text, bool isPrimary, Action onClick)
+    {
+        var wrapper = new Grid { UseLayoutRounding = false };
+        var glassHost = new Grid { IsHitTestVisible = false };
+        LiquidGlassSurface.AttachCapsuleGlass(glassHost, cornerRadius: 12.0f, diagName: null);
+
+        var btn = new Button
         {
+            Content = text,
+            Style = (Style)Application.Current.Resources["LiquidGlassPillButtonStyle"]
+        };
+
+        if (isPrimary)
+        {
+            btn.Background = (Brush)Application.Current.Resources["LiquidGlassPrimaryFillGradientBrush"];
+            btn.BorderBrush = (Brush)Application.Current.Resources["LiquidGlassPrimarySpecularRimBrush"];
+            btn.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0));
         }
+        else
+        {
+            btn.Background = (Brush)Application.Current.Resources["LiquidGlassNeutralFillGradientBrush"];
+            btn.BorderBrush = (Brush)Application.Current.Resources["LiquidGlassCapsuleSpecularRimBrush"];
+        }
+
+        btn.Click += (_, _) => onClick();
+        wrapper.Children.Add(glassHost);
+        wrapper.Children.Add(btn);
+        return wrapper;
     }
 
     private void OnLiquidModalCloseClick(object sender, RoutedEventArgs e)

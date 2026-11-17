@@ -40,7 +40,7 @@ public static class LiquidGlassSurface
             b: 18);
 
     /// <summary>
-    /// Adjunta desenfoque suave superior e inferior para el ScrollViewer de los modales Ajustes y Archivadas.
+    /// Adjunta desenfoque suave extendido superior e inferior para el ScrollViewer de los modales Ajustes y Archivadas.
     /// </summary>
     public static void AttachModalScrollEdge(FrameworkElement host, bool fromTop)
         => AttachScrollEdgeCore(
@@ -48,12 +48,12 @@ public static class LiquidGlassSurface
             fromTop,
             effectName: fromTop ? "ModalTopEdgeGlass" : "ModalBottomEdgeGlass",
             diagName: fromTop ? "ModalTopEdge" : "ModalBottomEdge",
-            blurAmount: 16.0f,
-            saturationBoost: 1.25f,
-            tintAlpha: 28,
-            r: 18,
-            g: 20,
-            b: 27);
+            blurAmount: 18.0f,
+            saturationBoost: 1.32f,
+            tintAlpha: 46,
+            r: 16,
+            g: 18,
+            b: 24);
 
     /// <summary>
     /// Recorta cualquier contenedor XAML a las esquinas redondeadas indicadas usando Composition GPU.
@@ -141,15 +141,15 @@ public static class LiquidGlassSurface
     }
 
     /// <summary>
-    /// Adjunta lente Liquid Glass plano y limpio para la cápsula superior: desenfoque trasero
+    /// Adjunta lente Liquid Glass plano y limpio para botones y cápsulas: desenfoque trasero
     /// bien visible sin contraste exagerado de aclarado/oscurecido tipo burbuja.
     /// </summary>
-    public static void AttachCapsuleGlass(FrameworkElement host, float cornerRadius)
+    public static void AttachCapsuleGlass(FrameworkElement host, float cornerRadius, string? diagName = "TopPillCapsule")
         => AttachRoundedGlassCore(
             host,
             cornerRadius,
             effectName: "CapsuleFlatGlass",
-            diagName: "TopPillCapsule",
+            diagName: diagName,
             blurAmount: 10.0f,
             saturationBoost: 1.35f,
             tintAlpha: 44);
@@ -172,7 +172,7 @@ public static class LiquidGlassSurface
         FrameworkElement host,
         float cornerRadius,
         string effectName,
-        string diagName,
+        string? diagName,
         float blurAmount,
         float saturationBoost,
         byte tintAlpha)
@@ -208,11 +208,17 @@ public static class LiquidGlassSurface
             BindRoundedClipSize(host, roundedGeo);
 
             ElementCompositionPreview.SetElementChildVisual(host, container);
-            RecordDiag($"{diagName}: OK");
+            if (!string.IsNullOrEmpty(diagName))
+            {
+                RecordDiag($"{diagName}: OK");
+            }
         }
         catch (Exception ex)
         {
-            RecordError(diagName, ex);
+            if (!string.IsNullOrEmpty(diagName))
+            {
+                RecordError(diagName, ex);
+            }
             AttachSimpleFallbackBlur(host, blurAmount);
         }
     }
@@ -237,7 +243,7 @@ public static class LiquidGlassSurface
     /// <summary>
     /// Adjunta lente Liquid Glass circular compacto con sutil borde óptico Fresnel interno.
     /// </summary>
-    public static void AttachCircleNeonGlass(FrameworkElement host)
+    public static void AttachCircleNeonGlass(FrameworkElement host, string? diagName = "TopPlusCircle")
     {
         try
         {
@@ -286,11 +292,17 @@ public static class LiquidGlassSurface
 
             BindCircleClipSize(host, circleGeo);
             ElementCompositionPreview.SetElementChildVisual(host, container);
-            RecordDiag("TopPlusCircle: OK");
+            if (!string.IsNullOrEmpty(diagName))
+            {
+                RecordDiag($"{diagName}: OK");
+            }
         }
         catch (Exception ex)
         {
-            RecordError("TopPlusCircle", ex);
+            if (!string.IsNullOrEmpty(diagName))
+            {
+                RecordError(diagName, ex);
+            }
             AttachSimpleFallbackBlur(host, 10.0f);
         }
     }
