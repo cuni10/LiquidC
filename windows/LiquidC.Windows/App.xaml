@@ -39,9 +39,54 @@
                           FallbackColor="#FF16181E" />
 
             <SolidColorBrush x:Key="LiquidGlassButtonBrush" Color="#14FFFFFF" />
-            <SolidColorBrush x:Key="LiquidGlassSpecularBorderBrush" Color="#2EFFFFFF" />
+            <LinearGradientBrush x:Key="LiquidGlassSpecularBorderBrush" StartPoint="0.08,0" EndPoint="0.92,1">
+                <GradientStop Color="#78FFFFFF" Offset="0.0" />
+                <GradientStop Color="#28FFFFFF" Offset="0.26" />
+                <GradientStop Color="#10FFFFFF" Offset="0.52" />
+                <GradientStop Color="#44FFFFFF" Offset="1.0" />
+            </LinearGradientBrush>
+
+            <!-- Óptica Liquid Glass para Cabezal Flotante Superior -->
+            <LinearGradientBrush x:Key="LiquidGlassCapsuleSpecularRimBrush" StartPoint="0.08,0" EndPoint="0.92,1">
+                <GradientStop Color="#BAFFFFFF" Offset="0.0" />
+                <GradientStop Color="#48FFFFFF" Offset="0.22" />
+                <GradientStop Color="#12FFFFFF" Offset="0.50" />
+                <GradientStop Color="#30FFFFFF" Offset="0.78" />
+                <GradientStop Color="#72FFFFFF" Offset="1.0" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LiquidGlassCapsuleInnerFresnelBrush" StartPoint="0.1,0" EndPoint="0.9,1">
+                <GradientStop Color="#34FFFFFF" Offset="0.0" />
+                <GradientStop Color="#0BFFFFFF" Offset="0.32" />
+                <GradientStop Color="#06FFFFFF" Offset="0.68" />
+                <GradientStop Color="#1EFFFFFF" Offset="1.0" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LiquidGlassCapsuleDomeSheenBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Color="#2CFFFFFF" Offset="0.0" />
+                <GradientStop Color="#0DFFFFFF" Offset="0.32" />
+                <GradientStop Color="#00FFFFFF" Offset="0.54" />
+                <GradientStop Color="#00FFFFFF" Offset="0.84" />
+                <GradientStop Color="#16FFFFFF" Offset="1.0" />
+            </LinearGradientBrush>
+
             <SolidColorBrush x:Key="LiquidGlassPrimaryBrush" Color="#29B8F500" />
             <SolidColorBrush x:Key="LiquidGlassPrimaryBorderBrush" Color="#70B8F500" />
+            <LinearGradientBrush x:Key="LiquidGlassPrimaryFillGradientBrush" StartPoint="0.15,0" EndPoint="0.85,1">
+                <GradientStop Color="#44B8F500" Offset="0.0" />
+                <GradientStop Color="#18B8F500" Offset="0.48" />
+                <GradientStop Color="#36B8F500" Offset="1.0" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LiquidGlassPrimarySpecularRimBrush" StartPoint="0.08,0" EndPoint="0.92,1">
+                <GradientStop Color="#E8FFFFFF" Offset="0.0" />
+                <GradientStop Color="#B2B8F500" Offset="0.22" />
+                <GradientStop Color="#3AB8F500" Offset="0.52" />
+                <GradientStop Color="#A8E2FF70" Offset="0.86" />
+                <GradientStop Color="#CEEEFF9A" Offset="1.0" />
+            </LinearGradientBrush>
+            <RadialGradientBrush x:Key="LiquidGlassPrimaryHaloBrush" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                <GradientStop Color="#3AB8F500" Offset="0.0" />
+                <GradientStop Color="#1EB8F500" Offset="0.58" />
+                <GradientStop Color="#00B8F500" Offset="1.0" />
+            </RadialGradientBrush>
 
             <!-- Botón circular vectorial puro (Ellipse anti-aliased sin artefactos NineGrid de Border) -->
             <Style x:Key="LiquidCircleButtonStyle" TargetType="Button">
@@ -80,9 +125,9 @@
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
                                 <Ellipse Fill="{TemplateBinding Background}" />
-                                <Ellipse x:Name="HoverFill" Fill="#14FFFFFF" Opacity="0" />
+                                <Ellipse x:Name="HoverFill" Fill="#1EFFFFFF" Opacity="0" />
                                 <Ellipse Stroke="{TemplateBinding BorderBrush}"
-                                         StrokeThickness="1.15"
+                                         StrokeThickness="1.2"
                                          Margin="0.6"
                                          IsHitTestVisible="False" />
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -123,8 +168,11 @@
                                         </VisualState>
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
-                                <Border CornerRadius="16" Background="{TemplateBinding Background}" />
-                                <Border x:Name="HoverFill" CornerRadius="16" Background="#0EFFFFFF" Opacity="0" />
+                                <Border CornerRadius="16"
+                                        Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="1" />
+                                <Border x:Name="HoverFill" CornerRadius="16" Background="#14FFFFFF" Opacity="0" />
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                   VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                                   UseLayoutRounding="True"

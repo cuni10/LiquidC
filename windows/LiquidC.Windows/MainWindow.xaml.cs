@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using LiquidC.Windows.Controls;
 using LiquidC.Windows.Core.Models;
 using LiquidC.Windows.Core.Services;
 using LiquidC.Windows.ViewModels;
-using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Windowing;
@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
 
     private IntPtr _hWnd;
     private SubclassProc? _subclassDelegate;
-    private bool _scrollEdgeBlursInitialized;
+    private bool _liquidGlassInitialized;
 
     private readonly Dictionary<string, FrameworkElement> _categoryCardPool = [];
     private int _currentCategoryColumns = -1;
@@ -48,7 +48,7 @@ public sealed partial class MainWindow : Window
         ViewModel.CategoryFilterChanged += OnCategoryFilterChanged;
 
         ActivityMatrix.CellTapped += OnActivityMatrixCellTappedAsync;
-        RootGrid.Loaded += (_, _) => ConfigureScrollEdgeBlurs();
+        RootGrid.Loaded += (_, _) => ConfigureLiquidGlassEffects();
 
         ConfigureWindowAndBackdrop();
         _ = InitializeViewModelAndWallpaperAsync();
@@ -75,64 +75,16 @@ public sealed partial class MainWindow : Window
         this.Closed += (_, _) => DetachMinMaxWindowSubclass();
     }
 
-    private void ConfigureScrollEdgeBlurs()
+    private void ConfigureLiquidGlassEffects()
     {
-        if (_scrollEdgeBlursInitialized) return;
-        _scrollEdgeBlursInitialized = true;
+        if (_liquidGlassInitialized) return;
+        _liquidGlassInitialized = true;
 
-        AttachEdgeBlur(TopEdgeBlurHost, topOpaque: true);
-        AttachEdgeBlur(BottomEdgeBlurHost, topOpaque: false);
-    }
-
-    private static void AttachEdgeBlur(FrameworkElement host, bool topOpaque)
-    {
-        try
-        {
-            Compositor compositor = ElementCompositionPreview.GetElementVisual(host).Compositor;
-
-            var blurEffect = new GaussianBlurEffect
-            {
-                Name = "EdgeBlur",
-                BlurAmount = 14.0f,
-                BorderMode = EffectBorderMode.Soft,
-                Source = new CompositionEffectSourceParameter("backdrop")
-            };
-
-            CompositionEffectFactory factory = compositor.CreateEffectFactory(blurEffect);
-            CompositionEffectBrush blurBrush = factory.CreateBrush();
-            CompositionBackdropBrush backdrop = compositor.CreateBackdropBrush();
-            blurBrush.SetSourceParameter("backdrop", backdrop);
-
-            CompositionLinearGradientBrush maskGradient = compositor.CreateLinearGradientBrush();
-            maskGradient.MappingMode = CompositionMappingMode.Relative;
-            maskGradient.StartPoint = new Vector2(0f, 0f);
-            maskGradient.EndPoint = new Vector2(0f, 1f);
-
-            if (topOpaque)
-            {
-                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(0.0f, global::Windows.UI.Color.FromArgb(255, 0, 0, 0)));
-                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(0.55f, global::Windows.UI.Color.FromArgb(220, 0, 0, 0)));
-                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(1.0f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
-            }
-            else
-            {
-                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(0.0f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
-                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(0.45f, global::Windows.UI.Color.FromArgb(215, 0, 0, 0)));
-                maskGradient.ColorStops.Add(compositor.CreateColorGradientStop(1.0f, global::Windows.UI.Color.FromArgb(255, 0, 0, 0)));
-            }
-
-            CompositionMaskBrush maskBrush = compositor.CreateMaskBrush();
-            maskBrush.Source = blurBrush;
-            maskBrush.Mask = maskGradient;
-
-            SpriteVisual sprite = compositor.CreateSpriteVisual();
-            sprite.RelativeSizeAdjustment = Vector2.One;
-            sprite.Brush = maskBrush;
-            ElementCompositionPreview.SetElementChildVisual(host, sprite);
-        }
-        catch
-        {
-        }
+        LiquidGlassSurface.AttachProgressiveScrollEdge(TopEdgeBlurHost, fromTop: true);
+        LiquidGlassSurface.AttachProgressiveScrollEdge(BottomEdgeBlurHost, fromTop: false);
+        LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
+        LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
+        LiquidGlassSurface.FlushDiagnosticLog();
     }
 
     private async void OnActivityMatrixCellTappedAsync(GridCellViewModel cell)

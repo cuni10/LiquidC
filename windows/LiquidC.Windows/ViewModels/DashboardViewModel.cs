@@ -398,8 +398,22 @@ public sealed class DashboardViewModel : ObservableObject
 {
     private static readonly SolidColorBrush OnlineDotBrush = new(Color.FromArgb(255, 184, 245, 0));
     private static readonly SolidColorBrush OfflineDotBrush = new(Color.FromArgb(255, 239, 68, 68));
-    private static readonly SolidColorBrush PillActiveBgBrush = new(Color.FromArgb(255, 30, 33, 41));
+    private static readonly SolidColorBrush PillActiveBgBrush = new(Color.FromArgb(44, 255, 255, 255));
+    private static readonly LinearGradientBrush PillActiveBorderBrush = CreatePillActiveBorderBrush();
     private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
+
+    private static LinearGradientBrush CreatePillActiveBorderBrush()
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new global::Windows.Foundation.Point(0.1, 0),
+            EndPoint = new global::Windows.Foundation.Point(0.9, 1)
+        };
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(108, 255, 255, 255), Offset = 0.0 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(24, 255, 255, 255), Offset = 0.5 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(58, 255, 255, 255), Offset = 1.0 });
+        return brush;
+    }
     private static readonly SolidColorBrush NeonLimeBrush = new(Color.FromArgb(255, 184, 245, 0));
     private static readonly SolidColorBrush MutedBrush = new(Color.FromArgb(255, 148, 153, 166));
     private static readonly SolidColorBrush RailAllBgBrush = new(Color.FromArgb(38, 184, 245, 0));
@@ -508,8 +522,10 @@ public sealed class DashboardViewModel : ObservableObject
     public bool IsYesterdaySelected => SelectedDate == LogicalDateService.GetLogicalYesterday(_snapshot.Config.DayRolloverHour);
 
     public SolidColorBrush TodayPillBackground => IsTodaySelected ? PillActiveBgBrush : TransparentBrush;
+    public Brush TodayPillBorderBrush => IsTodaySelected ? PillActiveBorderBrush : TransparentBrush;
     public SolidColorBrush TodayPillForeground => IsTodaySelected ? NeonLimeBrush : MutedBrush;
     public SolidColorBrush YesterdayPillBackground => IsYesterdaySelected ? PillActiveBgBrush : TransparentBrush;
+    public Brush YesterdayPillBorderBrush => IsYesterdaySelected ? PillActiveBorderBrush : TransparentBrush;
     public SolidColorBrush YesterdayPillForeground => IsYesterdaySelected ? NeonLimeBrush : MutedBrush;
     public SolidColorBrush RailAllBackground => string.IsNullOrEmpty(ActiveCategoryFilterId) ? RailAllBgBrush : TransparentBrush;
     public SolidColorBrush RailAllForeground => string.IsNullOrEmpty(ActiveCategoryFilterId) ? NeonLimeBrush : MutedBrush;
@@ -1061,8 +1077,10 @@ public sealed class DashboardViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTodaySelected));
         OnPropertyChanged(nameof(IsYesterdaySelected));
         OnPropertyChanged(nameof(TodayPillBackground));
+        OnPropertyChanged(nameof(TodayPillBorderBrush));
         OnPropertyChanged(nameof(TodayPillForeground));
         OnPropertyChanged(nameof(YesterdayPillBackground));
+        OnPropertyChanged(nameof(YesterdayPillBorderBrush));
         OnPropertyChanged(nameof(YesterdayPillForeground));
     }
 
