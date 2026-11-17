@@ -8,22 +8,23 @@ namespace LiquidC.Windows.Controls;
 
 /// <summary>
 /// Superficies ópticas Liquid Glass aceleradas en GPU con Microsoft.UI.Composition y Win2D.
-/// Combina desenfoque progresivo multi-etapa, realce cromático vía matriz Rec.709,
-/// máscara Fresnel radial en perímetro y diagnóstico explícito de compilación de efectos.
+/// Usa curvas suavizadas tipo coseno (17 paradas) para evitar escalonado de bandas en bordes,
+/// realce cromático Rec.709 sin desplazamiento de brillo artificial y diagnóstico explícito.
 /// </summary>
 public static class LiquidGlassSurface
 {
     private const float Rec709R = 0.2126f;
     private const float Rec709G = 0.7152f;
     private const float Rec709B = 0.0722f;
+    private const int SmoothGradientSteps = 16;
 
     private static readonly List<string> Diagnostics = [];
     public static bool HasErrors { get; private set; }
     public static string? LastError { get; private set; }
 
     /// <summary>
-    /// Adjunta desenfoque Liquid Glass progresivo en dos etapas (halo suave + núcleo cristalino saturado)
-    /// para bordes superior o inferior de desplazamiento.
+    /// Adjunta desenfoque Liquid Glass continuo y homogéneo con transición coseno suave (sin escalonado)
+    /// para bordes superior e inferior al hacer scroll.
     /// </summary>
     public static void AttachProgressiveScrollEdge(FrameworkElement host, bool fromTop)
     {
@@ -33,71 +34,41 @@ public static class LiquidGlassSurface
             ContainerVisual container = compositor.CreateContainerVisual();
             container.RelativeSizeAdjustment = Vector2.One;
 
-            // Etapa 1: transición amplia suave para evitar cortes bruscos al entrar en el borde.
-            CompositionEffectBrush softMistBrush = CreateVibrantGlassBrush(
+            // Un solo pase limpio de desenfoque + saturación sutil (brightnessLift = 0 para cero salto de luminancia sobre #0D0E12).
+            CompositionEffectBrush glassBrush = CreateVibrantGlassBrush(
                 compositor,
-                effectName: fromTop ? "TopEdgeMist" : "BottomEdgeMist",
-                blurAmount: 9.0f,
-                saturationBoost: 1.48f,
-                contrastGain: 1.04f,
-                brightnessLift: 0.015f);
+                effectName: fromTop ? "TopEdgeGlass" : "BottomEdgeGlass",
+                blurAmount: 20.0f,
+                saturationBoost: 1.50f,
+                contrastGain: 1.00f,
+                brightnessLift: 0.0f);
 
-            CompositionLinearGradientBrush softMask = compositor.CreateLinearGradientBrush();
-            softMask.MappingMode = CompositionMappingMode.Relative;
-            softMask.StartPoint = new Vector2(0f, 0f);
-            softMask.EndPoint = new Vector2(0f, 1f);
-            if (fromTop)
-            {
-                softMask.ColorStops.Add(compositor.CreateColorGradientStop(0.00f, global::Windows.UI.Color.FromArgb(255, 0, 0, 0)));
-                softMask.ColorStops.Add(compositor.CreateColorGradientStop(0.42f, global::Windows.UI.Color.FromArgb(230, 0, 0, 0)));
-                softMask.ColorStops.Add(compositor.CreateColorGradientStop(0.76f, global::Windows.UI.Color.FromArgb(120, 0, 0, 0)));
-                softMask.ColorStops.Add(compositor.CreateColorGradientStop(1.00f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
-            }
-            else
-            {
-                softMask.ColorStops.Add(compositor.CreateColorGradientStop(0.00f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
-                softMask.ColorStops.Add(compositor.CreateColorGradientStop(0.24f, global::Windows.UI.Color.FromArgb(120, 0, 0, 0)));
-                softMask.ColorStops.Add(compositor.CreateColorGradientStop(0.58f, global::Windows.UI.Color.FromArgb(230, 0, 0, 0)));
-                softMask.ColorStops.Add(compositor.CreateColorGradientStop(1.00f, global::Windows.UI.Color.FromArgb(255, 0, 0, 0)));
-            }
-
-            SpriteVisual mistSprite = compositor.CreateSpriteVisual();
-            mistSprite.RelativeSizeAdjustment = Vector2.One;
-            mistSprite.Brush = CreateMaskedBrush(compositor, softMistBrush, softMask);
-            container.Children.InsertAtTop(mistSprite);
-
-            // Etapa 2: núcleo profundo cromático de cristal líquido hacia el borde externo.
-            CompositionEffectBrush deepCrystalBrush = CreateVibrantGlassBrush(
+            CompositionLinearGradientBrush smoothMask = CreateCosineVerticalBrush(
                 compositor,
-                effectName: fromTop ? "TopEdgeCrystal" : "BottomEdgeCrystal",
-                blurAmount: 24.0f,
-                saturationBoost: 1.82f,
-                contrastGain: 1.08f,
-                brightnessLift: 0.032f);
+                fromTop: fromTop,
+                maxAlpha: 255,
+                r: 0,
+                g: 0,
+                b: 0);
 
-            CompositionLinearGradientBrush deepMask = compositor.CreateLinearGradientBrush();
-            deepMask.MappingMode = CompositionMappingMode.Relative;
-            deepMask.StartPoint = new Vector2(0f, 0f);
-            deepMask.EndPoint = new Vector2(0f, 1f);
-            if (fromTop)
-            {
-                deepMask.ColorStops.Add(compositor.CreateColorGradientStop(0.00f, global::Windows.UI.Color.FromArgb(255, 0, 0, 0)));
-                deepMask.ColorStops.Add(compositor.CreateColorGradientStop(0.38f, global::Windows.UI.Color.FromArgb(235, 0, 0, 0)));
-                deepMask.ColorStops.Add(compositor.CreateColorGradientStop(0.68f, global::Windows.UI.Color.FromArgb(90, 0, 0, 0)));
-                deepMask.ColorStops.Add(compositor.CreateColorGradientStop(0.92f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
-            }
-            else
-            {
-                deepMask.ColorStops.Add(compositor.CreateColorGradientStop(0.08f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
-                deepMask.ColorStops.Add(compositor.CreateColorGradientStop(0.32f, global::Windows.UI.Color.FromArgb(90, 0, 0, 0)));
-                deepMask.ColorStops.Add(compositor.CreateColorGradientStop(0.62f, global::Windows.UI.Color.FromArgb(235, 0, 0, 0)));
-                deepMask.ColorStops.Add(compositor.CreateColorGradientStop(1.00f, global::Windows.UI.Color.FromArgb(255, 0, 0, 0)));
-            }
+            SpriteVisual blurSprite = compositor.CreateSpriteVisual();
+            blurSprite.RelativeSizeAdjustment = Vector2.One;
+            blurSprite.Brush = CreateMaskedBrush(compositor, glassBrush, smoothMask);
+            container.Children.InsertAtTop(blurSprite);
 
-            SpriteVisual crystalSprite = compositor.CreateSpriteVisual();
-            crystalSprite.RelativeSizeAdjustment = Vector2.One;
-            crystalSprite.Brush = CreateMaskedBrush(compositor, deepCrystalBrush, deepMask);
-            container.Children.InsertAtTop(crystalSprite);
+            // Tinte atmosférico muy suave con la misma curva coseno continua (sin niebla blanca ni líneas escalonadas).
+            CompositionLinearGradientBrush tintGradient = CreateCosineVerticalBrush(
+                compositor,
+                fromTop: fromTop,
+                maxAlpha: (byte)(fromTop ? 92 : 76),
+                r: 13,
+                g: 14,
+                b: 18);
+
+            SpriteVisual tintSprite = compositor.CreateSpriteVisual();
+            tintSprite.RelativeSizeAdjustment = Vector2.One;
+            tintSprite.Brush = tintGradient;
+            container.Children.InsertAtTop(tintSprite);
 
             ElementCompositionPreview.SetElementChildVisual(host, container);
             RecordDiag($"{(fromTop ? "TopEdge" : "BottomEdge")}: OK");
@@ -105,7 +76,7 @@ public static class LiquidGlassSurface
         catch (Exception ex)
         {
             RecordError(fromTop ? "TopEdge" : "BottomEdge", ex);
-            AttachSimpleFallbackBlur(host, 14.0f);
+            AttachSimpleFallbackBlur(host, 16.0f);
         }
     }
 
@@ -124,24 +95,23 @@ public static class LiquidGlassSurface
             roundedGeo.CornerRadius = new Vector2(cornerRadius, cornerRadius);
             container.Clip = compositor.CreateGeometricClip(roundedGeo);
 
-            // Lente central vibrante y luminosa (sin el grano/velo opaco de AcrylicBrush).
             CompositionEffectBrush lensBrush = CreateVibrantGlassBrush(
                 compositor,
                 effectName: "CapsuleLens",
                 blurAmount: 14.0f,
-                saturationBoost: 1.78f,
-                contrastGain: 1.09f,
-                brightnessLift: 0.042f);
+                saturationBoost: 1.55f,
+                contrastGain: 1.02f,
+                brightnessLift: 0.0f);
 
             SpriteVisual lensSprite = compositor.CreateSpriteVisual();
             lensSprite.RelativeSizeAdjustment = Vector2.One;
             lensSprite.Brush = lensBrush;
             container.Children.InsertAtTop(lensSprite);
 
-            // Velo cristalino sutil (~15% tinta oscura fría) para legibilidad sobre cualquier tarjeta.
+            // Cristal oscuro ahumado refinado sin saturación blanca exagerada.
             SpriteVisual tintSprite = compositor.CreateSpriteVisual();
             tintSprite.RelativeSizeAdjustment = Vector2.One;
-            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(40, 14, 16, 22));
+            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(68, 16, 18, 24));
             container.Children.InsertAtTop(tintSprite);
 
             BindClipSize(host, roundedGeo);
@@ -156,7 +126,7 @@ public static class LiquidGlassSurface
     }
 
     /// <summary>
-    /// Adjunta lente Liquid Glass circular con núcleo cristalino y aro Fresnel cromático en perímetro.
+    /// Adjunta lente Liquid Glass circular compacto con sutil borde óptico Fresnel interno.
     /// </summary>
     public static void AttachCircleNeonGlass(FrameworkElement host)
     {
@@ -169,37 +139,36 @@ public static class LiquidGlassSurface
             CompositionEllipseGeometry circleGeo = compositor.CreateEllipseGeometry();
             container.Clip = compositor.CreateGeometricClip(circleGeo);
 
-            // Capa 1: núcleo óptico desenfocado y vibrante.
             CompositionEffectBrush coreBrush = CreateVibrantGlassBrush(
                 compositor,
                 effectName: "CircleCore",
                 blurAmount: 12.0f,
-                saturationBoost: 1.85f,
-                contrastGain: 1.10f,
-                brightnessLift: 0.045f);
+                saturationBoost: 1.65f,
+                contrastGain: 1.02f,
+                brightnessLift: 0.005f);
 
             SpriteVisual coreSprite = compositor.CreateSpriteVisual();
             coreSprite.RelativeSizeAdjustment = Vector2.One;
             coreSprite.Brush = coreBrush;
             container.Children.InsertAtTop(coreSprite);
 
-            // Capa 2: anillo cáustico Fresnel perimetral (menor blur + alta saturación y luminosidad en bordes curvos).
+            // Brillo perimetral interno muy contenido para dar volumen de gota sin aura externa.
             CompositionEffectBrush rimCausticBrush = CreateVibrantGlassBrush(
                 compositor,
                 effectName: "CircleFresnelRim",
-                blurAmount: 4.5f,
-                saturationBoost: 2.15f,
-                contrastGain: 1.15f,
-                brightnessLift: 0.095f);
+                blurAmount: 6.0f,
+                saturationBoost: 1.85f,
+                contrastGain: 1.05f,
+                brightnessLift: 0.022f);
 
             CompositionRadialGradientBrush rimMask = compositor.CreateRadialGradientBrush();
             rimMask.MappingMode = CompositionMappingMode.Relative;
             rimMask.EllipseCenter = new Vector2(0.5f, 0.5f);
             rimMask.EllipseRadius = new Vector2(0.5f, 0.5f);
             rimMask.ColorStops.Add(compositor.CreateColorGradientStop(0.00f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
-            rimMask.ColorStops.Add(compositor.CreateColorGradientStop(0.62f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
-            rimMask.ColorStops.Add(compositor.CreateColorGradientStop(0.84f, global::Windows.UI.Color.FromArgb(185, 0, 0, 0)));
-            rimMask.ColorStops.Add(compositor.CreateColorGradientStop(1.00f, global::Windows.UI.Color.FromArgb(245, 0, 0, 0)));
+            rimMask.ColorStops.Add(compositor.CreateColorGradientStop(0.68f, global::Windows.UI.Color.FromArgb(0, 0, 0, 0)));
+            rimMask.ColorStops.Add(compositor.CreateColorGradientStop(0.88f, global::Windows.UI.Color.FromArgb(80, 0, 0, 0)));
+            rimMask.ColorStops.Add(compositor.CreateColorGradientStop(1.00f, global::Windows.UI.Color.FromArgb(120, 0, 0, 0)));
 
             SpriteVisual rimSprite = compositor.CreateSpriteVisual();
             rimSprite.RelativeSizeAdjustment = Vector2.One;
@@ -233,6 +202,34 @@ public static class LiquidGlassSurface
         catch
         {
         }
+    }
+
+    private static CompositionLinearGradientBrush CreateCosineVerticalBrush(
+        Compositor compositor,
+        bool fromTop,
+        byte maxAlpha,
+        byte r,
+        byte g,
+        byte b)
+    {
+        CompositionLinearGradientBrush gradient = compositor.CreateLinearGradientBrush();
+        gradient.MappingMode = CompositionMappingMode.Relative;
+        gradient.StartPoint = new Vector2(0f, 0f);
+        gradient.EndPoint = new Vector2(0f, 1f);
+
+        for (int i = 0; i <= SmoothGradientSteps; i++)
+        {
+            float t = (float)i / SmoothGradientSteps;
+            // Coseno suavizado (derivada cero en 0 y 1) para eliminar bandas de Mach.
+            double w = fromTop
+                ? 0.5 * (1.0 + Math.Cos(Math.PI * t))
+                : 0.5 * (1.0 - Math.Cos(Math.PI * t));
+            byte a = (byte)Math.Clamp(Math.Round(maxAlpha * w), 0, 255);
+            gradient.ColorStops.Add(
+                compositor.CreateColorGradientStop(t, global::Windows.UI.Color.FromArgb(a, r, g, b)));
+        }
+
+        return gradient;
     }
 
     private static CompositionEffectBrush CreateVibrantGlassBrush(

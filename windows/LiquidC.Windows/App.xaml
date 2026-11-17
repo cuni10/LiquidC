@@ -40,53 +40,40 @@
 
             <SolidColorBrush x:Key="LiquidGlassButtonBrush" Color="#14FFFFFF" />
             <LinearGradientBrush x:Key="LiquidGlassSpecularBorderBrush" StartPoint="0.08,0" EndPoint="0.92,1">
-                <GradientStop Color="#78FFFFFF" Offset="0.0" />
-                <GradientStop Color="#28FFFFFF" Offset="0.26" />
-                <GradientStop Color="#10FFFFFF" Offset="0.52" />
-                <GradientStop Color="#44FFFFFF" Offset="1.0" />
+                <GradientStop Color="#52FFFFFF" Offset="0.0" />
+                <GradientStop Color="#1EFFFFFF" Offset="0.26" />
+                <GradientStop Color="#0CFFFFFF" Offset="0.52" />
+                <GradientStop Color="#2EFFFFFF" Offset="1.0" />
             </LinearGradientBrush>
 
-            <!-- Óptica Liquid Glass para Cabezal Flotante Superior -->
+            <!-- Óptica Liquid Glass refinada para Cabezal Flotante Superior -->
             <LinearGradientBrush x:Key="LiquidGlassCapsuleSpecularRimBrush" StartPoint="0.08,0" EndPoint="0.92,1">
-                <GradientStop Color="#BAFFFFFF" Offset="0.0" />
-                <GradientStop Color="#48FFFFFF" Offset="0.22" />
-                <GradientStop Color="#12FFFFFF" Offset="0.50" />
-                <GradientStop Color="#30FFFFFF" Offset="0.78" />
-                <GradientStop Color="#72FFFFFF" Offset="1.0" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="LiquidGlassCapsuleInnerFresnelBrush" StartPoint="0.1,0" EndPoint="0.9,1">
-                <GradientStop Color="#34FFFFFF" Offset="0.0" />
-                <GradientStop Color="#0BFFFFFF" Offset="0.32" />
-                <GradientStop Color="#06FFFFFF" Offset="0.68" />
-                <GradientStop Color="#1EFFFFFF" Offset="1.0" />
+                <GradientStop Color="#5CFFFFFF" Offset="0.0" />
+                <GradientStop Color="#22FFFFFF" Offset="0.24" />
+                <GradientStop Color="#0EFFFFFF" Offset="0.52" />
+                <GradientStop Color="#1CFFFFFF" Offset="0.80" />
+                <GradientStop Color="#38FFFFFF" Offset="1.0" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="LiquidGlassCapsuleDomeSheenBrush" StartPoint="0.5,0" EndPoint="0.5,1">
-                <GradientStop Color="#2CFFFFFF" Offset="0.0" />
-                <GradientStop Color="#0DFFFFFF" Offset="0.32" />
-                <GradientStop Color="#00FFFFFF" Offset="0.54" />
-                <GradientStop Color="#00FFFFFF" Offset="0.84" />
-                <GradientStop Color="#16FFFFFF" Offset="1.0" />
+                <GradientStop Color="#14FFFFFF" Offset="0.0" />
+                <GradientStop Color="#05FFFFFF" Offset="0.30" />
+                <GradientStop Color="#00FFFFFF" Offset="0.58" />
             </LinearGradientBrush>
 
             <SolidColorBrush x:Key="LiquidGlassPrimaryBrush" Color="#29B8F500" />
             <SolidColorBrush x:Key="LiquidGlassPrimaryBorderBrush" Color="#70B8F500" />
             <LinearGradientBrush x:Key="LiquidGlassPrimaryFillGradientBrush" StartPoint="0.15,0" EndPoint="0.85,1">
-                <GradientStop Color="#44B8F500" Offset="0.0" />
-                <GradientStop Color="#18B8F500" Offset="0.48" />
-                <GradientStop Color="#36B8F500" Offset="1.0" />
+                <GradientStop Color="#32B8F500" Offset="0.0" />
+                <GradientStop Color="#14B8F500" Offset="0.48" />
+                <GradientStop Color="#28B8F500" Offset="1.0" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="LiquidGlassPrimarySpecularRimBrush" StartPoint="0.08,0" EndPoint="0.92,1">
-                <GradientStop Color="#E8FFFFFF" Offset="0.0" />
-                <GradientStop Color="#B2B8F500" Offset="0.22" />
-                <GradientStop Color="#3AB8F500" Offset="0.52" />
-                <GradientStop Color="#A8E2FF70" Offset="0.86" />
-                <GradientStop Color="#CEEEFF9A" Offset="1.0" />
+                <GradientStop Color="#7EE2FF88" Offset="0.0" />
+                <GradientStop Color="#54B8F500" Offset="0.24" />
+                <GradientStop Color="#26B8F500" Offset="0.52" />
+                <GradientStop Color="#5CB8F500" Offset="0.86" />
+                <GradientStop Color="#74D2FF66" Offset="1.0" />
             </LinearGradientBrush>
-            <RadialGradientBrush x:Key="LiquidGlassPrimaryHaloBrush" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-                <GradientStop Color="#3AB8F500" Offset="0.0" />
-                <GradientStop Color="#1EB8F500" Offset="0.58" />
-                <GradientStop Color="#00B8F500" Offset="1.0" />
-            </RadialGradientBrush>
 
             <!-- Botón circular vectorial puro (Ellipse anti-aliased sin artefactos NineGrid de Border) -->
             <Style x:Key="LiquidCircleButtonStyle" TargetType="Button">

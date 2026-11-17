@@ -209,17 +209,30 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- ZONA 1: LEFT LIQUID GLASS ICON RAIL (80px) -->
+            <!-- Divisor sutil del rail lateral (se funde suavemente en bordes superior e inferior) -->
             <Border Grid.Column="0"
-                    BorderBrush="#9923262F"
                     BorderThickness="0,0,1,0"
-                    Padding="0,38,0,24">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                    IsHitTestVisible="False"
+                    Canvas.ZIndex="0">
+                <Border.BorderBrush>
+                    <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                        <GradientStop Color="#0023262F" Offset="0.0" />
+                        <GradientStop Color="#9923262F" Offset="0.12" />
+                        <GradientStop Color="#9923262F" Offset="0.88" />
+                        <GradientStop Color="#0023262F" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.BorderBrush>
+            </Border>
+
+            <!-- ZONA 1: LEFT LIQUID GLASS ICON RAIL (80px) flotando sobre los bordes desenfocados -->
+            <Grid Grid.Column="0"
+                  Padding="0,38,0,24"
+                  Canvas.ZIndex="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
                     <!-- Top: Botón Circular 44x44 Estado de Sincronización (Verde o Rojo) -->
                     <Button Grid.Row="0"
@@ -358,16 +371,15 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-            </Border>
 
-            <!-- ZONA 2: MAIN WORKSPACE (Scroll debajo + Bordes Frosted Blur + Top Bar flotante) -->
-            <Grid Grid.Column="1" MaxWidth="1260">
-
-                <!-- Contenido Principal Scrollable de borde a borde vertical -->
-                <ScrollViewer x:Name="WorkspaceScrollViewer"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Spacing="18" Padding="24,96,24,64">
+            <!-- ZONA 2: MAIN WORKSPACE (Scroll de ancho completo + contenido centrado MaxWidth=1260) -->
+            <ScrollViewer x:Name="WorkspaceScrollViewer"
+                          Grid.Column="1"
+                          Canvas.ZIndex="0"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <Grid MaxWidth="1260" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="18" Padding="24,96,24,72">
 
                         <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR -->
                         <Grid>
@@ -422,176 +434,127 @@
                               RowSpacing="16"
                               SizeChanged="OnCategoriesHostSizeChanged" />
                     </StackPanel>
-                </ScrollViewer>
-
-                <!-- Borde Superior Liquid Glass Progresivo al hacer Scroll -->
-                <Grid VerticalAlignment="Top"
-                      Height="98"
-                      Margin="0,0,14,0"
-                      IsHitTestVisible="False">
-                    <Border x:Name="TopEdgeBlurHost" IsHitTestVisible="False" />
-                    <Border IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                                <GradientStop Color="#760D0E12" Offset="0.0" />
-                                <GradientStop Color="#340D0E12" Offset="0.46" />
-                                <GradientStop Color="#000D0E12" Offset="1.0" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <Border IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                                <GradientStop Color="#16FFFFFF" Offset="0.0" />
-                                <GradientStop Color="#06FFFFFF" Offset="0.30" />
-                                <GradientStop Color="#00FFFFFF" Offset="0.78" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
                 </Grid>
+            </ScrollViewer>
 
-                <!-- Borde Inferior Liquid Glass Progresivo al hacer Scroll -->
-                <Grid VerticalAlignment="Bottom"
-                      Height="62"
-                      Margin="0,0,14,0"
-                      IsHitTestVisible="False">
-                    <Border x:Name="BottomEdgeBlurHost" IsHitTestVisible="False" />
-                    <Border IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                                <GradientStop Color="#000D0E12" Offset="0.0" />
-                                <GradientStop Color="#240D0E12" Offset="0.48" />
-                                <GradientStop Color="#680D0E12" Offset="1.0" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <Border IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                                <GradientStop Color="#00FFFFFF" Offset="0.24" />
-                                <GradientStop Color="#07FFFFFF" Offset="0.74" />
-                                <GradientStop Color="#14FFFFFF" Offset="1.0" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                </Grid>
+            <!-- Bordes Superior e Inferior Liquid Glass continuos (barra lateral + espacio de trabajo sin cortes) -->
+            <Border x:Name="TopEdgeBlurHost"
+                    Grid.Column="0"
+                    Grid.ColumnSpan="2"
+                    VerticalAlignment="Top"
+                    Height="106"
+                    Margin="0"
+                    IsHitTestVisible="False"
+                    Canvas.ZIndex="1" />
 
-                <!-- Top Liquid Glass Header flotando sobre el borde cristalino -->
-                <Grid VerticalAlignment="Top" Padding="24,38,24,0">
-                    <Grid HorizontalAlignment="Center"
-                          VerticalAlignment="Center">
-                        <!-- Profundidad flotante suave bajo la cápsula -->
-                        <Border Margin="-5,-2,-5,-8"
-                                CornerRadius="25"
-                                Background="#26000000"
-                                IsHitTestVisible="False" />
-                        <Border Margin="-2,-1,-2,-4"
-                                CornerRadius="22"
-                                Background="#3E000000"
-                                IsHitTestVisible="False" />
+            <Border x:Name="BottomEdgeBlurHost"
+                    Grid.Column="0"
+                    Grid.ColumnSpan="2"
+                    VerticalAlignment="Bottom"
+                    Height="76"
+                    Margin="0"
+                    IsHitTestVisible="False"
+                    Canvas.ZIndex="1" />
 
-                        <!-- Lente óptico vivo Composition Liquid Glass -->
-                        <Grid x:Name="TopPillGlassHost"
-                              IsHitTestVisible="False" />
+            <!-- Top Liquid Glass Header flotando sobre el borde cristalino -->
+            <Grid Grid.Column="1"
+                  VerticalAlignment="Top"
+                  MaxWidth="1260"
+                  HorizontalAlignment="Stretch"
+                  Padding="24,38,24,0"
+                  Canvas.ZIndex="2">
+                <Grid HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+                    <!-- Lente óptico vivo Composition Liquid Glass -->
+                    <Grid x:Name="TopPillGlassHost"
+                          IsHitTestVisible="False" />
 
-                        <!-- Brillo convexo tipo domo en cara frontal -->
-                        <Border CornerRadius="20"
-                                Background="{StaticResource LiquidGlassCapsuleDomeSheenBrush}"
-                                IsHitTestVisible="False" />
+                    <!-- Brillo sutil superior tipo domo -->
+                    <Border CornerRadius="20"
+                            Background="{StaticResource LiquidGlassCapsuleDomeSheenBrush}"
+                            IsHitTestVisible="False" />
 
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="4">
-                            <Button Height="32"
-                                    Padding="16,0"
-                                    Style="{StaticResource LiquidPillSegmentButtonStyle}"
-                                    Background="{x:Bind ViewModel.TodayPillBackground, Mode=OneWay}"
-                                    BorderBrush="{x:Bind ViewModel.TodayPillBorderBrush, Mode=OneWay}"
-                                    Click="OnSelectTodayClick">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <Path Width="14"
-                                          Height="14"
-                                          Data="{x:Bind vm:SolarSystemIcons.Calendar14}"
-                                          Stroke="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}"
-                                          StrokeThickness="1.6"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"
-                                          UseLayoutRounding="True" />
-                                    <TextBlock Text="Hoy"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Foreground="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}" />
-                                </StackPanel>
-                            </Button>
-
-                            <Button Height="32"
-                                    Padding="16,0"
-                                    Style="{StaticResource LiquidPillSegmentButtonStyle}"
-                                    Background="{x:Bind ViewModel.YesterdayPillBackground, Mode=OneWay}"
-                                    BorderBrush="{x:Bind ViewModel.YesterdayPillBorderBrush, Mode=OneWay}"
-                                    Click="OnSelectYesterdayClick">
-                                <TextBlock Text="Ayer"
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="4">
+                        <Button Height="32"
+                                Padding="16,0"
+                                Style="{StaticResource LiquidPillSegmentButtonStyle}"
+                                Background="{x:Bind ViewModel.TodayPillBackground, Mode=OneWay}"
+                                BorderBrush="{x:Bind ViewModel.TodayPillBorderBrush, Mode=OneWay}"
+                                Click="OnSelectTodayClick">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Path Width="14"
+                                      Height="14"
+                                      Data="{x:Bind vm:SolarSystemIcons.Calendar14}"
+                                      Stroke="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}"
+                                      StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      UseLayoutRounding="True" />
+                                <TextBlock Text="Hoy"
                                            FontSize="13"
                                            FontWeight="SemiBold"
-                                           Foreground="{x:Bind ViewModel.YesterdayPillForeground, Mode=OneWay}" />
-                            </Button>
-                        </StackPanel>
-
-                        <!-- Bisel Fresnel interno + borde especular dual-lobe -->
-                        <Border CornerRadius="20"
-                                BorderBrush="{StaticResource LiquidGlassCapsuleInnerFresnelBrush}"
-                                BorderThickness="2.5"
-                                Background="Transparent"
-                                IsHitTestVisible="False" />
-                        <Border CornerRadius="20"
-                                BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
-                                BorderThickness="1.2"
-                                Background="Transparent"
-                                IsHitTestVisible="False" />
-                    </Grid>
-
-                    <!-- Botón circular superior '+' con lente Liquid Glass + halo cáustico lime -->
-                    <Grid Width="40"
-                          Height="40"
-                          HorizontalAlignment="Right"
-                          VerticalAlignment="Center">
-                        <Ellipse Width="58"
-                                 Height="58"
-                                 Margin="-9"
-                                 Fill="{StaticResource LiquidGlassPrimaryHaloBrush}"
-                                 IsHitTestVisible="False" />
-
-                        <Grid x:Name="TopPlusGlassHost"
-                              Width="40"
-                              Height="40"
-                              IsHitTestVisible="False" />
-
-                        <Ellipse Margin="1.5"
-                                 Fill="{StaticResource LiquidGlassCapsuleDomeSheenBrush}"
-                                 Opacity="0.88"
-                                 IsHitTestVisible="False" />
-
-                        <Button Width="40"
-                                Height="40"
-                                Style="{StaticResource LiquidCircleButtonStyle}"
-                                Background="{StaticResource LiquidGlassPrimaryFillGradientBrush}"
-                                BorderBrush="{StaticResource LiquidGlassPrimarySpecularRimBrush}"
-                                Click="OnNewActivityClick"
-                                ToolTipService.ToolTip="Nueva actividad">
-                            <Path Width="18"
-                                  Height="18"
-                                  Data="{x:Bind vm:SolarSystemIcons.Plus18}"
-                                  Stroke="{StaticResource NeonLimeBrush}"
-                                  StrokeThickness="2.0"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  UseLayoutRounding="True" />
+                                           Foreground="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}" />
+                            </StackPanel>
                         </Button>
-                    </Grid>
+
+                        <Button Height="32"
+                                Padding="16,0"
+                                Style="{StaticResource LiquidPillSegmentButtonStyle}"
+                                Background="{x:Bind ViewModel.YesterdayPillBackground, Mode=OneWay}"
+                                BorderBrush="{x:Bind ViewModel.YesterdayPillBorderBrush, Mode=OneWay}"
+                                Click="OnSelectYesterdayClick">
+                            <TextBlock Text="Ayer"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{x:Bind ViewModel.YesterdayPillForeground, Mode=OneWay}" />
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Borde especular cristalino fino -->
+                    <Border CornerRadius="20"
+                            BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                            BorderThickness="1"
+                            Background="Transparent"
+                            IsHitTestVisible="False" />
+                </Grid>
+
+                <!-- Botón circular superior '+' compacto con lente Liquid Glass (sin aura verde externa) -->
+                <Grid Width="40"
+                      Height="40"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center">
+                    <Grid x:Name="TopPlusGlassHost"
+                          Width="40"
+                          Height="40"
+                          IsHitTestVisible="False" />
+
+                    <Ellipse Margin="1.2"
+                             Fill="{StaticResource LiquidGlassCapsuleDomeSheenBrush}"
+                             IsHitTestVisible="False" />
+
+                    <Button Width="40"
+                            Height="40"
+                            Style="{StaticResource LiquidCircleButtonStyle}"
+                            Background="{StaticResource LiquidGlassPrimaryFillGradientBrush}"
+                            BorderBrush="{StaticResource LiquidGlassPrimarySpecularRimBrush}"
+                            Click="OnNewActivityClick"
+                            ToolTipService.ToolTip="Nueva actividad">
+                        <Path Width="18"
+                              Height="18"
+                              Data="{x:Bind vm:SolarSystemIcons.Plus18}"
+                              Stroke="{StaticResource NeonLimeBrush}"
+                              StrokeThickness="2.0"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              UseLayoutRounding="True" />
+                    </Button>
                 </Grid>
             </Grid>
 
             <!-- ZONA 3: PANEL INSPECTOR DERECHO DE SOLO LECTURA (Markdown) -->
             <Border Grid.Column="2"
+                    Canvas.ZIndex="3"
                     Width="330"
                     Visibility="{x:Bind ViewModel.InspectorVisibility, Mode=OneWay}"
                     Background="{StaticResource LiquidGlassHeaderAcrylicBrush}"

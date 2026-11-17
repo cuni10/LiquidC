@@ -398,7 +398,7 @@ public sealed class DashboardViewModel : ObservableObject
 {
     private static readonly SolidColorBrush OnlineDotBrush = new(Color.FromArgb(255, 184, 245, 0));
     private static readonly SolidColorBrush OfflineDotBrush = new(Color.FromArgb(255, 239, 68, 68));
-    private static readonly SolidColorBrush PillActiveBgBrush = new(Color.FromArgb(44, 255, 255, 255));
+    private static readonly SolidColorBrush PillActiveBgBrush = new(Color.FromArgb(30, 255, 255, 255));
     private static readonly LinearGradientBrush PillActiveBorderBrush = CreatePillActiveBorderBrush();
     private static readonly SolidColorBrush TransparentBrush = new(Color.FromArgb(0, 0, 0, 0));
 
@@ -409,9 +409,9 @@ public sealed class DashboardViewModel : ObservableObject
             StartPoint = new global::Windows.Foundation.Point(0.1, 0),
             EndPoint = new global::Windows.Foundation.Point(0.9, 1)
         };
-        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(108, 255, 255, 255), Offset = 0.0 });
-        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(24, 255, 255, 255), Offset = 0.5 });
-        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(58, 255, 255, 255), Offset = 1.0 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(62, 255, 255, 255), Offset = 0.0 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(14, 255, 255, 255), Offset = 0.5 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(34, 255, 255, 255), Offset = 1.0 });
         return brush;
     }
     private static readonly SolidColorBrush NeonLimeBrush = new(Color.FromArgb(255, 184, 245, 0));
