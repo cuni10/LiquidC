@@ -563,87 +563,40 @@
                 </Grid>
             </Grid>
 
-            <!-- ZONA 3: PANEL INSPECTOR DERECHO DE SOLO LECTURA (Markdown) -->
-            <Border Grid.Column="2"
-                    Canvas.ZIndex="3"
-                    Width="330"
-                    Visibility="{x:Bind ViewModel.InspectorVisibility, Mode=OneWay}"
-                    Background="{StaticResource LiquidGlassHeaderAcrylicBrush}"
-                    BorderBrush="{StaticResource OutlineVariantBrush}"
-                    BorderThickness="1,0,0,0"
-                    Padding="20,38,20,20">
-                <Grid RowSpacing="14">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+            <!-- ZONA 3: VISOR LATERAL LIQUID GLASS DE SOLO LECTURA (Markdown) -->
+            <Grid x:Name="InspectorRootGrid"
+                  Grid.Column="2"
+                  Canvas.ZIndex="3"
+                  Width="346"
+                  Margin="0,38,16,20"
+                  Visibility="{x:Bind ViewModel.InspectorVisibility, Mode=OneWay}"
+                  UseLayoutRounding="False">
+                <Grid x:Name="InspectorGlassHost"
+                      IsHitTestVisible="False" />
 
-                    <Grid Grid.Row="0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{x:Bind ViewModel.InspectedActivityTitle, Mode=OneWay}"
-                                   FontSize="15"
-                                   FontWeight="Bold"
-                                   Foreground="{StaticResource OnSurfaceBrush}"
-                                   VerticalAlignment="Center"
-                                   TextWrapping="Wrap" />
-                        <Button Grid.Column="1"
-                                Width="32"
-                                Height="32"
-                                Style="{StaticResource LiquidCircleButtonStyle}"
-                                Background="{StaticResource LiquidGlassButtonBrush}"
-                                BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
-                                Click="OnCloseInspectorClick">
-                            <Grid Width="14"
-                                  Height="14"
-                                  UseLayoutRounding="False"
-                                  IsHitTestVisible="False">
-                                <Rectangle Width="12.5"
-                                           Height="1.75"
-                                           RadiusX="0.875"
-                                           RadiusY="0.875"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           Fill="{StaticResource OnSurfaceVariantBrush}"
-                                           RenderTransformOrigin="0.5,0.5">
-                                    <Rectangle.RenderTransform>
-                                        <RotateTransform Angle="45" />
-                                    </Rectangle.RenderTransform>
-                                </Rectangle>
-                                <Rectangle Width="12.5"
-                                           Height="1.75"
-                                           RadiusX="0.875"
-                                           RadiusY="0.875"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           Fill="{StaticResource OnSurfaceVariantBrush}"
-                                           RenderTransformOrigin="0.5,0.5">
-                                    <Rectangle.RenderTransform>
-                                        <RotateTransform Angle="-45" />
-                                    </Rectangle.RenderTransform>
-                                </Rectangle>
-                            </Grid>
-                        </Button>
-                    </Grid>
+                <Border CornerRadius="22"
+                        Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                        IsHitTestVisible="False" />
 
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <StackPanel Spacing="12">
+                <Grid x:Name="InspectorScrollClipHost" UseLayoutRounding="False">
+                    <ScrollViewer x:Name="InspectorScrollViewer"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  SizeChanged="OnInspectorScrollMetricsChanged">
+                        <StackPanel x:Name="InspectorBodyContent"
+                                    Padding="18,64,16,22"
+                                    Spacing="12"
+                                    SizeChanged="OnInspectorScrollMetricsChanged">
                             <Grid>
-                                <Border Background="{StaticResource SurfaceContainerHighBrush}" CornerRadius="12" />
-                                <Border BorderBrush="{StaticResource OutlineVariantBrush}"
+                                <Border CornerRadius="14"
+                                        Background="#381E2129"
+                                        BorderBrush="#1CFFFFFF"
                                         BorderThickness="1"
-                                        CornerRadius="12"
-                                        Background="Transparent"
                                         IsHitTestVisible="False" />
-                                <TextBlock Margin="14"
-                                           Text="{x:Bind ViewModel.InspectedActivityMarkdown, Mode=OneWay}"
-                                           FontSize="13"
-                                           LineHeight="21"
-                                           Foreground="{StaticResource OnSurfaceBrush}"
-                                           TextWrapping="Wrap"
-                                           IsTextSelectionEnabled="True" />
+                                <ContentControl x:Name="InspectorMarkdownHost"
+                                                Margin="14"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Stretch" />
                             </Grid>
 
                             <ItemsControl ItemsSource="{x:Bind ViewModel.InspectedActivityAttachments, Mode=OneWay}">
@@ -657,8 +610,109 @@
                             </ItemsControl>
                         </StackPanel>
                     </ScrollViewer>
+
+                    <Border x:Name="InspectorTopEdgeBlurHost"
+                            VerticalAlignment="Top"
+                            Height="82"
+                            IsHitTestVisible="False" />
+
+                    <Border x:Name="InspectorBottomEdgeBlurHost"
+                            VerticalAlignment="Bottom"
+                            Height="52"
+                            IsHitTestVisible="False" />
                 </Grid>
-            </Border>
+
+                <!-- Header flotando sobre el desenfoque superior -->
+                <Grid VerticalAlignment="Top" Padding="18,16,16,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Text="{x:Bind ViewModel.InspectedActivityTitle, Mode=OneWay}"
+                               FontSize="15"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource OnSurfaceBrush}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               Margin="0,0,10,0" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Grid Width="32" Height="32">
+                            <Grid x:Name="InspectorEditGlassHost"
+                                  Width="32"
+                                  Height="32"
+                                  IsHitTestVisible="False" />
+                            <Button Width="32"
+                                    Height="32"
+                                    Style="{StaticResource LiquidCircleButtonStyle}"
+                                    Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                                    Click="OnEditInspectedActivityClick"
+                                    ToolTipService.ToolTip="Editar actividad">
+                                <Path Width="14"
+                                      Height="14"
+                                      Data="{x:Bind vm:SolarSystemIcons.Pen14}"
+                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                      StrokeThickness="1.55"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      UseLayoutRounding="True" />
+                            </Button>
+                        </Grid>
+
+                        <Grid Width="32" Height="32">
+                            <Grid x:Name="InspectorCloseGlassHost"
+                                  Width="32"
+                                  Height="32"
+                                  IsHitTestVisible="False" />
+                            <Button Width="32"
+                                    Height="32"
+                                    Style="{StaticResource LiquidCircleButtonStyle}"
+                                    Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                                    BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                                    Click="OnCloseInspectorClick">
+                                <Grid Width="14"
+                                      Height="14"
+                                      UseLayoutRounding="False"
+                                      IsHitTestVisible="False">
+                                    <Rectangle Width="12.5"
+                                               Height="1.75"
+                                               RadiusX="0.875"
+                                               RadiusY="0.875"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Fill="{StaticResource OnSurfaceVariantBrush}"
+                                               RenderTransformOrigin="0.5,0.5">
+                                        <Rectangle.RenderTransform>
+                                            <RotateTransform Angle="45" />
+                                        </Rectangle.RenderTransform>
+                                    </Rectangle>
+                                    <Rectangle Width="12.5"
+                                               Height="1.75"
+                                               RadiusX="0.875"
+                                               RadiusY="0.875"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Fill="{StaticResource OnSurfaceVariantBrush}"
+                                               RenderTransformOrigin="0.5,0.5">
+                                        <Rectangle.RenderTransform>
+                                            <RotateTransform Angle="-45" />
+                                        </Rectangle.RenderTransform>
+                                    </Rectangle>
+                                </Grid>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Borde especular continuo del visor -->
+                <Border CornerRadius="22"
+                        BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                        BorderThickness="1"
+                        IsHitTestVisible="False" />
+            </Grid>
         </Grid>
 
         <!-- CAPA 2B: MODAL OVERLAY LIQUID GLASS (Ajustes y Archivadas) -->
@@ -693,7 +747,8 @@
                         <ContentControl x:Name="ModalBodyHost"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch"
-                                        Padding="22,74,20,72" />
+                                        Padding="22,74,20,72"
+                                        SizeChanged="OnModalBodyScrollMetricsChanged" />
                     </ScrollViewer>
 
                     <Border x:Name="ModalTopEdgeBlurHost"
@@ -878,10 +933,10 @@
                     IsHitTestVisible="False">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0.1,0.0" EndPoint="0.9,1.0">
-                        <GradientStop Color="#16FFFFFF" Offset="0.0" />
-                        <GradientStop Color="#05FFFFFF" Offset="0.42" />
-                        <GradientStop Color="#02FFFFFF" Offset="0.72" />
-                        <GradientStop Color="#12FFFFFF" Offset="1.0" />
+                        <GradientStop Color="#12FFFFFF" Offset="0.0" />
+                        <GradientStop Color="#05FFFFFF" Offset="0.45" />
+                        <GradientStop Color="#02FFFFFF" Offset="0.82" />
+                        <GradientStop Color="#00FFFFFF" Offset="1.0" />
                     </LinearGradientBrush>
                 </Border.Background>
             </Border>
@@ -901,21 +956,6 @@
                     </RadialGradientBrush>
                 </Ellipse.Fill>
             </Ellipse>
-
-            <!-- Borde inferior especular visible al deslizar hacia arriba -->
-            <Border VerticalAlignment="Bottom"
-                    Height="2"
-                    IsHitTestVisible="False">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                        <GradientStop Color="#00FFFFFF" Offset="0.0" />
-                        <GradientStop Color="#44FFFFFF" Offset="0.22" />
-                        <GradientStop Color="#72FFFFFF" Offset="0.5" />
-                        <GradientStop Color="#44FFFFFF" Offset="0.78" />
-                        <GradientStop Color="#00FFFFFF" Offset="1.0" />
-                    </LinearGradientBrush>
-                </Border.Background>
-            </Border>
 
             <Grid x:Name="StartupIconHost"
                   Width="84"

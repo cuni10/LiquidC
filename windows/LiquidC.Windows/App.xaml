@@ -77,6 +77,18 @@
                 <GradientStop Color="#5CB8F500" Offset="0.86" />
                 <GradientStop Color="#74D2FF66" Offset="1.0" />
             </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LiquidGlassDangerFillGradientBrush" StartPoint="0.15,0" EndPoint="0.85,1">
+                <GradientStop Color="#30EF4444" Offset="0.0" />
+                <GradientStop Color="#14EF4444" Offset="0.48" />
+                <GradientStop Color="#26EF4444" Offset="1.0" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LiquidGlassDangerSpecularRimBrush" StartPoint="0.08,0" EndPoint="0.92,1">
+                <GradientStop Color="#70FCA5A5" Offset="0.0" />
+                <GradientStop Color="#48EF4444" Offset="0.24" />
+                <GradientStop Color="#22EF4444" Offset="0.52" />
+                <GradientStop Color="#50EF4444" Offset="0.86" />
+                <GradientStop Color="#66F87171" Offset="1.0" />
+            </LinearGradientBrush>
 
             <!-- Botón circular vectorial puro (Ellipse anti-aliased sin artefactos NineGrid de Border) -->
             <Style x:Key="LiquidCircleButtonStyle" TargetType="Button">

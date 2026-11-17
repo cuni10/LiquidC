@@ -246,6 +246,21 @@ public static class LiquidGlassSurface
             saturationBoost: 1.45f,
             tintAlpha: 148);
 
+    /// <summary>
+    /// Adjunta superficie Liquid Glass proporcionada y limpia para el visor lateral de lectura Markdown.
+    /// </summary>
+    public static void AttachInspectorGlass(FrameworkElement host, float cornerRadius)
+        => AttachRoundedGlassCore(
+            host,
+            cornerRadius,
+            effectName: "InspectorLiquidGlass",
+            diagName: "InspectorGlass",
+            blurAmount: 18.0f,
+            saturationBoost: 1.48f,
+            tintAlpha: 120,
+            contrastGain: 1.03f,
+            brightnessLift: 0.010f);
+
     private static void AttachRoundedGlassCore(
         FrameworkElement host,
         float cornerRadius,

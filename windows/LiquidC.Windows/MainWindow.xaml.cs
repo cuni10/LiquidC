@@ -1,7 +1,9 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text;
 using LiquidC.Windows.Controls;
 using LiquidC.Windows.Core.Models;
 using LiquidC.Windows.Core.Services;
@@ -67,6 +69,7 @@ public sealed partial class MainWindow : Window
         this.InitializeComponent();
 
         ViewModel = new DashboardViewModel(DispatcherQueue);
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.GridCellsUpdated += OnGridCellsUpdated;
         ViewModel.CategoryPanelsUpdated += OnCategoryPanelsUpdated;
         ViewModel.CategoryFilterChanged += OnCategoryFilterChanged;
@@ -185,6 +188,12 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachLeftRailGlass(LeftRailGlassHost, cornerRadius: 26.0f);
+        LiquidGlassSurface.AttachInspectorGlass(InspectorGlassHost, cornerRadius: 22.0f);
+        LiquidGlassSurface.AttachRoundedClip(InspectorScrollClipHost, cornerRadius: 22.0f);
+        LiquidGlassSurface.AttachCircleNeonGlass(InspectorEditGlassHost, diagName: "InspectorEditCircle", coreBlur: 6.0f, coreLift: 0.025f);
+        LiquidGlassSurface.AttachCircleNeonGlass(InspectorCloseGlassHost, diagName: "InspectorCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
+        LiquidGlassSurface.AttachModalScrollEdge(InspectorTopEdgeBlurHost, fromTop: true);
+        LiquidGlassSurface.AttachModalScrollEdge(InspectorBottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
@@ -384,24 +393,61 @@ public sealed partial class MainWindow : Window
 
         if (!cell.IsEditable)
         {
-            string summary = ViewModel.SelectedDayReadOnlySummary.Count == 0
-                ? "—"
-                : "• " + string.Join("\n• ", ViewModel.SelectedDayReadOnlySummary);
-
-            var dialog = new ContentDialog
+            var panel = new StackPanel { Spacing = 8 };
+            if (ViewModel.SelectedDayReadOnlySummary.Count == 0)
             {
-                XamlRoot = RootGrid.XamlRoot,
-                Title = cell.Date.ToString("dd MMM yyyy"),
-                Content = new TextBlock
+                panel.Children.Add(CreateModalSectionCard(new TextBlock
                 {
-                    Text = summary,
-                    TextWrapping = TextWrapping.Wrap,
-                    FontSize = 14
-                },
-                CloseButtonText = "Cerrar",
-                RequestedTheme = ElementTheme.Dark
-            };
-            await dialog.ShowAsync();
+                    Text = "Sin actividades completadas en esta fecha.",
+                    FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+                }));
+            }
+            else
+            {
+                foreach (string entry in ViewModel.SelectedDayReadOnlySummary)
+                {
+                    var row = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 10,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    row.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
+                    {
+                        Width = 7,
+                        Height = 7,
+                        Fill = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0)),
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = entry,
+                        FontSize = 13,
+                        Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+                        TextWrapping = TextWrapping.Wrap,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                    panel.Children.Add(CreateModalSectionCard(row));
+                }
+            }
+
+            await ShowLiquidModalAsync(
+                title: cell.Date.ToString("dd MMM yyyy"),
+                iconElement: CreatePreScaledIconElement(
+                    SolarSystemIcons.Calendar14,
+                    ColorHelper.FromArgb(255, 184, 245, 0),
+                    14,
+                    1.65),
+                body: panel,
+                buildFooter: footer =>
+                {
+                    footer.Children.Add(CreateFloatingGlassPillButton(
+                        "Cerrar",
+                        isPrimary: false,
+                        onClick: () => CloseLiquidModal(accepted: false)));
+                });
         }
     }
 
@@ -770,11 +816,52 @@ public sealed partial class MainWindow : Window
     private async void OnForceSyncClick(object sender, RoutedEventArgs e)
         => await ViewModel.ForceCloudSyncAsync();
 
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(DashboardViewModel.InspectedActivity)
+            or nameof(DashboardViewModel.InspectedActivityMarkdown))
+        {
+            RefreshInspectorMarkdown(resetScroll: e.PropertyName == nameof(DashboardViewModel.InspectedActivity));
+        }
+    }
+
+    private void RefreshInspectorMarkdown(bool resetScroll)
+    {
+        InspectorMarkdownHost.Content = MinimalMarkdownRenderer.Build(ViewModel.InspectedActivity?.MarkdownContent);
+        InspectorRootGrid.UpdateLayout();
+        if (resetScroll)
+        {
+            InspectorScrollViewer.ChangeView(0, 0, 1, disableAnimation: true);
+        }
+        UpdateInspectorScrollBlurVisibility();
+    }
+
+    private void OnInspectorScrollMetricsChanged(object sender, SizeChangedEventArgs e)
+        => UpdateInspectorScrollBlurVisibility();
+
+    private void UpdateInspectorScrollBlurVisibility()
+    {
+        Visibility edgeVis = InspectorScrollViewer.ScrollableHeight > 1.0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        InspectorTopEdgeBlurHost.Visibility = edgeVis;
+        InspectorBottomEdgeBlurHost.Visibility = edgeVis;
+    }
+
     private void OnOpenReadOnlyMarkdownClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ActivityItem activity })
         {
             ViewModel.OpenReadOnlyInspector(activity);
+            RefreshInspectorMarkdown(resetScroll: true);
+        }
+    }
+
+    private async void OnEditInspectedActivityClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.InspectedActivity is ActivityItem activity)
+        {
+            await ShowActivityEditorDialogAsync(existing: activity, preselectedCategoryId: activity.CategoryId);
         }
     }
 
@@ -872,11 +959,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ShowActivityEditorDialogAsync(ActivityItem? existing, string? preselectedCategoryId)
     {
-        var nameBox = new TextBox
-        {
-            PlaceholderText = "Nombre",
-            Text = existing?.Name ?? string.Empty
-        };
+        TextBox nameBox = CreateDarkGlassTextBox("Nombre de la actividad", existing?.Name ?? string.Empty);
 
         var activeCategories = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
         string initialCatId = existing?.CategoryId ?? preselectedCategoryId ?? activeCategories.FirstOrDefault()?.Id ?? "cat_fisica";
@@ -884,17 +967,18 @@ public sealed partial class MainWindow : Window
         var categoryCombo = new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(90, 13, 14, 18)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(36, 255, 255, 255)),
             ItemsSource = activeCategories,
             DisplayMemberPath = "Name",
             SelectedValuePath = "Id",
             SelectedValue = initialCatId
         };
 
-        var applyIconBtn = new Button
-        {
-            Content = "Aplicar ícono",
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        Button applyIconBtn = CreateGlassPillButton("Aplicar ícono");
+        applyIconBtn.Padding = new Thickness(12, 7, 12, 7);
+        applyIconBtn.VerticalAlignment = VerticalAlignment.Center;
 
         var catSelectRow = new Grid { ColumnSpacing = 8 };
         catSelectRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -908,8 +992,9 @@ public sealed partial class MainWindow : Window
         newCatPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         newCatPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var newCatBox = new TextBox { PlaceholderText = "Nueva categoría..." };
-        var newCatBtn = new Button { Content = "+" };
+        TextBox newCatBox = CreateDarkGlassTextBox("Nueva categoría...");
+        Button newCatBtn = CreateGlassPillButton("+");
+        newCatBtn.Padding = new Thickness(12, 6, 12, 6);
         Grid.SetColumn(newCatBox, 0);
         Grid.SetColumn(newCatBtn, 1);
         newCatPanel.Children.Add(newCatBox);
@@ -917,7 +1002,7 @@ public sealed partial class MainWindow : Window
 
         CategoryItem? currentCatObj = activeCategories.FirstOrDefault(c => c.Id == initialCatId);
         string selectedIconKey = currentCatObj is not null ? SolarCategoryIcons.ResolveIconKey(currentCatObj) : "widget";
-        var iconPickerGrid = new Grid { RowSpacing = 8, ColumnSpacing = 8 };
+        var iconPickerGrid = new Grid { RowSpacing = 8, ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
         for (int c = 0; c < 6; c++)
             iconPickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
         for (int r = 0; r < 2; r++)
@@ -932,13 +1017,13 @@ public sealed partial class MainWindow : Window
                 bool active = key == selectedIconKey;
                 btn.Background = new SolidColorBrush(active
                     ? ColorHelper.FromArgb(255, 184, 245, 0)
-                    : ColorHelper.FromArgb(255, 30, 33, 41));
+                    : ColorHelper.FromArgb(46, 255, 255, 255));
                 btn.BorderBrush = new SolidColorBrush(active
                     ? ColorHelper.FromArgb(255, 184, 245, 0)
-                    : ColorHelper.FromArgb(80, 255, 255, 255));
+                    : ColorHelper.FromArgb(48, 255, 255, 255));
                 var strokeColor = active
                     ? ColorHelper.FromArgb(255, 13, 14, 18)
-                    : ColorHelper.FromArgb(255, 148, 153, 166);
+                    : ColorHelper.FromArgb(255, 188, 194, 208);
                 btn.Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(key), strokeColor, 18, 1.75);
             }
         }
@@ -1000,27 +1085,211 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var markdownBox = new TextBox
+        var mainInfoStack = new StackPanel { Spacing = 10 };
+        mainInfoStack.Children.Add(CreateModalSectionHeader("ACTIVIDAD Y CATEGORÍA"));
+        mainInfoStack.Children.Add(nameBox);
+        mainInfoStack.Children.Add(catSelectRow);
+        mainInfoStack.Children.Add(iconPickerGrid);
+        mainInfoStack.Children.Add(newCatPanel);
+
+        // Sección Markdown: escritura directa, importación/exportación .md y vista previa minimalista.
+        TextBox markdownBox = CreateDarkGlassTextBox(
+            "Rutina o notas en Markdown (# Título, **negrita**, - [ ] tarea)...",
+            MinimalMarkdownRenderer.NormalizeLineEndings(existing?.MarkdownContent),
+            multiline: true);
+
+        var markdownSlot = new Border
         {
-            PlaceholderText = "Markdown...",
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            Height = 160,
-            Text = existing?.MarkdownContent ?? string.Empty
+            Child = markdownBox
         };
+
+        var mdStatusText = new TextBlock
+        {
+            Text = string.Empty,
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166)),
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        bool isPreviewMode = false;
+        Button importMdBtn = CreateGlassPillButton("Cargar .md");
+        importMdBtn.Padding = new Thickness(10, 5, 10, 5);
+        importMdBtn.FontSize = 11.5;
+
+        Button exportMdBtn = CreateGlassPillButton("Guardar .md");
+        exportMdBtn.Padding = new Thickness(10, 5, 10, 5);
+        exportMdBtn.FontSize = 11.5;
+
+        Button previewToggleBtn = CreateGlassPillButton("Vista previa");
+        previewToggleBtn.Padding = new Thickness(10, 5, 10, 5);
+        previewToggleBtn.FontSize = 11.5;
+
+        void RefreshMarkdownPreview()
+        {
+            string normalized = MinimalMarkdownRenderer.NormalizeLineEndings(markdownBox.Text);
+            markdownSlot.Child = new Border
+            {
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(ColorHelper.FromArgb(88, 13, 14, 18)),
+                BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(32, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(12),
+                MinHeight = 156,
+                Child = MinimalMarkdownRenderer.Build(normalized)
+            };
+        }
+
+        previewToggleBtn.Click += (_, _) =>
+        {
+            isPreviewMode = !isPreviewMode;
+            if (isPreviewMode)
+            {
+                RefreshMarkdownPreview();
+                previewToggleBtn.Content = "Editar";
+            }
+            else
+            {
+                markdownSlot.Child = markdownBox;
+                previewToggleBtn.Content = "Vista previa";
+            }
+            ModalBodyHost.UpdateLayout();
+            UpdateModalScrollBlurVisibility();
+        };
+
+        importMdBtn.Click += async (_, _) =>
+        {
+            var picker = new FileOpenPicker();
+            picker.FileTypeFilter.Add(".md");
+            picker.FileTypeFilter.Add(".markdown");
+            picker.FileTypeFilter.Add(".txt");
+            InitializeWithWindow.Initialize(picker, _hWnd);
+
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+
+            try
+            {
+                string raw = await File.ReadAllTextAsync(file.Path, Encoding.UTF8);
+                markdownBox.Text = MinimalMarkdownRenderer.NormalizeLineEndings(raw);
+                if (string.IsNullOrWhiteSpace(nameBox.Text))
+                {
+                    nameBox.Text = System.IO.Path.GetFileNameWithoutExtension(file.Name);
+                }
+                if (isPreviewMode)
+                {
+                    RefreshMarkdownPreview();
+                }
+                mdStatusText.Text = $"Archivo cargado: {file.Name}";
+                mdStatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0));
+            }
+            catch (Exception ex)
+            {
+                mdStatusText.Text = $"No se pudo leer el archivo: {ex.Message}";
+                mdStatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 248, 113, 113));
+            }
+        };
+
+        exportMdBtn.Click += async (_, _) =>
+        {
+            var picker = new FileSavePicker();
+            picker.FileTypeChoices.Add("Markdown", [".md"]);
+            picker.SuggestedFileName = string.IsNullOrWhiteSpace(nameBox.Text) ? "actividad" : nameBox.Text.Trim();
+            InitializeWithWindow.Initialize(picker, _hWnd);
+
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+
+            try
+            {
+                string normalized = MinimalMarkdownRenderer.NormalizeLineEndings(markdownBox.Text);
+                await File.WriteAllTextAsync(file.Path, normalized, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                mdStatusText.Text = $"Exportado: {file.Name}";
+                mdStatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0));
+            }
+            catch (Exception ex)
+            {
+                mdStatusText.Text = $"Error al exportar: {ex.Message}";
+                mdStatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 248, 113, 113));
+            }
+        };
+
+        var mdHeaderRow = new Grid { ColumnSpacing = 8 };
+        mdHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        mdHeaderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        TextBlock mdHeaderLabel = CreateModalSectionHeader("MARKDOWN (.MD)");
+        mdHeaderLabel.VerticalAlignment = VerticalAlignment.Center;
+        var mdToolbar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { importMdBtn, exportMdBtn, previewToggleBtn }
+        };
+        Grid.SetColumn(mdHeaderLabel, 0);
+        Grid.SetColumn(mdToolbar, 1);
+        mdHeaderRow.Children.Add(mdHeaderLabel);
+        mdHeaderRow.Children.Add(mdToolbar);
+
+        var markdownStack = new StackPanel { Spacing = 8 };
+        markdownStack.Children.Add(mdHeaderRow);
+        markdownStack.Children.Add(markdownSlot);
+        markdownStack.Children.Add(mdStatusText);
 
         var attachmentsList = existing?.Attachments.ToList() ?? [];
         var attachmentsStatus = new TextBlock
         {
-            Text = attachmentsList.Count > 0 ? $"{attachmentsList.Count} adjuntos" : "",
-            FontSize = 11
+            Text = attachmentsList.Count > 0 ? $"{attachmentsList.Count} adjuntos" : string.Empty,
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
         };
+        var attachmentsItemsPanel = new StackPanel { Spacing = 6 };
 
-        var uploadBtn = new Button
+        void RebuildAttachmentChips()
         {
-            Content = "Adjuntar archivo (Storage)..."
-        };
+            attachmentsItemsPanel.Children.Clear();
+            foreach (AttachmentItem att in attachmentsList.ToList())
+            {
+                var chipRow = new Grid { ColumnSpacing = 8 };
+                chipRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                chipRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+                var chipName = new TextBlock
+                {
+                    Text = att.Name,
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 232, 236, 244)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                Button removeAttBtn = CreateGlassPillButton("Quitar", isDanger: true);
+                removeAttBtn.Padding = new Thickness(9, 4, 9, 4);
+                removeAttBtn.FontSize = 11;
+                removeAttBtn.Click += (_, _) =>
+                {
+                    attachmentsList.Remove(att);
+                    attachmentsStatus.Text = attachmentsList.Count > 0 ? $"{attachmentsList.Count} adjuntos" : string.Empty;
+                    RebuildAttachmentChips();
+                };
+
+                Grid.SetColumn(chipName, 0);
+                Grid.SetColumn(removeAttBtn, 1);
+                chipRow.Children.Add(chipName);
+                chipRow.Children.Add(removeAttBtn);
+                attachmentsItemsPanel.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(10),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(62, 13, 14, 18)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 6, 8, 6),
+                    Child = chipRow
+                });
+            }
+        }
+        RebuildAttachmentChips();
+
+        Button uploadBtn = CreateGlassPillButton("Adjuntar archivo (Storage)...");
+        uploadBtn.HorizontalAlignment = HorizontalAlignment.Left;
         uploadBtn.Click += async (_, _) =>
         {
             var picker = new FileOpenPicker();
@@ -1040,7 +1309,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            attachmentsStatus.Text = "...";
+            attachmentsStatus.Text = "Subiendo...";
             var (uploaded, error) = await ViewModel.StorageService.UploadAttachmentAsync(
                 FirebaseAuthRestService.DefaultStorageBucket,
                 ViewModel.AuthService.CurrentUid,
@@ -1052,6 +1321,7 @@ public sealed partial class MainWindow : Window
             {
                 attachmentsList.Add(uploaded);
                 attachmentsStatus.Text = uploaded.Name;
+                RebuildAttachmentChips();
             }
             else
             {
@@ -1059,35 +1329,65 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var rootPanel = new StackPanel { Spacing = 10, Width = 420, UseLayoutRounding = true };
-        rootPanel.Children.Add(nameBox);
-        rootPanel.Children.Add(catSelectRow);
-        rootPanel.Children.Add(iconPickerGrid);
-        rootPanel.Children.Add(newCatPanel);
-        rootPanel.Children.Add(markdownBox);
-        rootPanel.Children.Add(uploadBtn);
-        rootPanel.Children.Add(attachmentsStatus);
-
-        var dialog = new ContentDialog
+        var attachmentsStack = new StackPanel { Spacing = 8 };
+        attachmentsStack.Children.Add(CreateModalSectionHeader("ADJUNTOS"));
+        attachmentsStack.Children.Add(new StackPanel
         {
-            XamlRoot = RootGrid.XamlRoot,
-            UseLayoutRounding = true,
-            Title = existing is null ? "Nueva" : existing.Name,
-            Content = new ScrollViewer
-            {
-                Content = rootPanel,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 540
-            },
-            PrimaryButtonText = "Guardar",
-            SecondaryButtonText = existing is not null ? "Archivar" : string.Empty,
-            CloseButtonText = "Cancelar",
-            DefaultButton = ContentDialogButton.Primary,
-            RequestedTheme = ElementTheme.Dark
-        };
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Children = { uploadBtn, attachmentsStatus }
+        });
+        attachmentsStack.Children.Add(attachmentsItemsPanel);
 
-        ContentDialogResult result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Primary)
+        var rootPanel = new StackPanel { Spacing = 12, UseLayoutRounding = true };
+        rootPanel.Children.Add(CreateModalSectionCard(mainInfoStack));
+        rootPanel.Children.Add(CreateModalSectionCard(markdownStack));
+        rootPanel.Children.Add(CreateModalSectionCard(attachmentsStack));
+
+        bool archiveRequested = false;
+        bool accepted = await ShowLiquidModalAsync(
+            title: existing is null ? "Nueva actividad" : existing.Name,
+            iconElement: existing is null
+                ? CreatePreScaledIconElement(SolarSystemIcons.Plus18, ColorHelper.FromArgb(255, 184, 245, 0), 18, 1.8)
+                : CreatePreScaledIconElement(SolarSystemIcons.Pen14, ColorHelper.FromArgb(255, 184, 245, 0), 14, 1.65),
+            body: rootPanel,
+            buildFooter: footer =>
+            {
+                if (existing is not null)
+                {
+                    footer.Children.Add(CreateFloatingGlassPillButton(
+                        "Archivar",
+                        isPrimary: false,
+                        onClick: () =>
+                        {
+                            archiveRequested = true;
+                            CloseLiquidModal(accepted: false);
+                        },
+                        isDanger: true));
+                }
+
+                footer.Children.Add(CreateFloatingGlassPillButton(
+                    "Cancelar",
+                    isPrimary: false,
+                    onClick: () => CloseLiquidModal(accepted: false)));
+
+                footer.Children.Add(CreateFloatingGlassPillButton(
+                    "Guardar",
+                    isPrimary: true,
+                    onClick: () =>
+                    {
+                        if (string.IsNullOrWhiteSpace(nameBox.Text))
+                        {
+                            mdStatusText.Text = "Ingresá un nombre para la actividad.";
+                            mdStatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 248, 113, 113));
+                            nameBox.Focus(FocusState.Programmatic);
+                            return;
+                        }
+                        CloseLiquidModal(accepted: true);
+                    }));
+            });
+
+        if (accepted)
         {
             string selectedCatId = categoryCombo.SelectedValue?.ToString()
                 ?? preselectedCategoryId
@@ -1095,18 +1395,14 @@ public sealed partial class MainWindow : Window
                 ?? "cat_fisica";
 
             await ViewModel.UpdateCategoryIconAsync(selectedCatId, selectedIconKey);
-
-            if (!string.IsNullOrWhiteSpace(nameBox.Text))
-            {
-                await ViewModel.SaveOrUpdateActivityAsync(
-                    existing,
-                    nameBox.Text,
-                    selectedCatId,
-                    markdownBox.Text,
-                    attachmentsList);
-            }
+            await ViewModel.SaveOrUpdateActivityAsync(
+                existing,
+                nameBox.Text,
+                selectedCatId,
+                MinimalMarkdownRenderer.NormalizeLineEndings(markdownBox.Text),
+                attachmentsList);
         }
-        else if (result == ContentDialogResult.Secondary && existing is not null)
+        else if (archiveRequested && existing is not null)
         {
             await ViewModel.SetActivityArchivedStateAsync(existing, isArchived: true);
         }
@@ -1440,7 +1736,7 @@ public sealed partial class MainWindow : Window
         ModalBottomEdgeBlurHost.Visibility = edgeVis;
     }
 
-    private static Grid CreateFloatingGlassPillButton(string text, bool isPrimary, Action onClick)
+    private static Grid CreateFloatingGlassPillButton(string text, bool isPrimary, Action onClick, bool isDanger = false)
     {
         var wrapper = new Grid { UseLayoutRounding = false };
         var glassHost = new Grid { IsHitTestVisible = false };
@@ -1458,6 +1754,12 @@ public sealed partial class MainWindow : Window
             btn.BorderBrush = (Brush)Application.Current.Resources["LiquidGlassPrimarySpecularRimBrush"];
             btn.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0));
         }
+        else if (isDanger)
+        {
+            btn.Background = (Brush)Application.Current.Resources["LiquidGlassDangerFillGradientBrush"];
+            btn.BorderBrush = (Brush)Application.Current.Resources["LiquidGlassDangerSpecularRimBrush"];
+            btn.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 248, 113, 113));
+        }
         else
         {
             btn.Background = (Brush)Application.Current.Resources["LiquidGlassNeutralFillGradientBrush"];
@@ -1468,6 +1770,41 @@ public sealed partial class MainWindow : Window
         wrapper.Children.Add(glassHost);
         wrapper.Children.Add(btn);
         return wrapper;
+    }
+
+    private static TextBlock CreateModalSectionHeader(string text)
+        => new()
+        {
+            Text = text,
+            FontSize = 11,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            CharacterSpacing = 80,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+        };
+
+    private static TextBox CreateDarkGlassTextBox(string placeholder, string initialText = "", bool multiline = false)
+    {
+        var box = new TextBox
+        {
+            PlaceholderText = placeholder,
+            Text = initialText,
+            CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(88, 13, 14, 18)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(34, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+            PlaceholderForeground = new SolidColorBrush(ColorHelper.FromArgb(255, 120, 126, 140)),
+            Padding = new Thickness(12, 9, 12, 9)
+        };
+        if (multiline)
+        {
+            box.AcceptsReturn = true;
+            box.TextWrapping = TextWrapping.Wrap;
+            box.MinHeight = 156;
+            box.MaxHeight = 250;
+            ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
+        }
+        return box;
     }
 
     private void OnLiquidModalCloseClick(object sender, RoutedEventArgs e)
