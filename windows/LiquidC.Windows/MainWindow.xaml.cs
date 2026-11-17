@@ -143,6 +143,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
+        LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachModalScrollEdge(ModalTopEdgeBlurHost, fromTop: true);
         LiquidGlassSurface.AttachModalScrollEdge(ModalBottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.FlushDiagnosticLog();

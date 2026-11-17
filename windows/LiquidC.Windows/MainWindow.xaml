@@ -675,103 +675,104 @@
                 <Grid x:Name="LiquidModalGlassHost"
                       IsHitTestVisible="False" />
 
-                <!-- Tinte cristalino sutil + borde especular -->
+                <!-- Tinte cristalino sutil detrás del scroll -->
                 <Border CornerRadius="24"
                         Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
-                        BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
-                        BorderThickness="1"
                         IsHitTestVisible="False" />
 
-                <Grid Margin="22" RowSpacing="16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                <!-- Contenido scrollable + desenfoque en todo el ancho del panel recortado a CornerRadius=24 -->
+                <Grid x:Name="ModalScrollClipHost" UseLayoutRounding="False">
+                    <ScrollViewer x:Name="ModalBodyScrollViewer"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  MaxHeight="620">
+                        <ContentControl x:Name="ModalBodyHost"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Padding="22,68,20,66" />
+                    </ScrollViewer>
 
-                    <Grid Grid.Row="0">
-                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                            <ContentControl x:Name="ModalHeaderIconHost"
-                                            VerticalAlignment="Center"
-                                            IsHitTestVisible="False" />
-                            <TextBlock x:Name="ModalTitleText"
-                                       FontSize="15"
-                                       FontWeight="Bold"
-                                       Foreground="{StaticResource OnSurfaceBrush}"
-                                       VerticalAlignment="Center" />
-                        </StackPanel>
+                    <Border x:Name="ModalTopEdgeBlurHost"
+                            VerticalAlignment="Top"
+                            Height="74"
+                            Margin="0"
+                            IsHitTestVisible="False" />
 
-                        <Button x:Name="LiquidModalCloseBtn"
-                                Width="32"
-                                Height="32"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Style="{StaticResource LiquidCircleButtonStyle}"
-                                Background="{StaticResource LiquidGlassButtonBrush}"
-                                BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
-                                Click="OnLiquidModalCloseClick">
-                            <Grid Width="14"
-                                  Height="14"
-                                  UseLayoutRounding="False"
-                                  IsHitTestVisible="False">
-                                <Rectangle Width="12.5"
-                                           Height="1.75"
-                                           RadiusX="0.875"
-                                           RadiusY="0.875"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           Fill="{StaticResource OnSurfaceVariantBrush}"
-                                           RenderTransformOrigin="0.5,0.5">
-                                    <Rectangle.RenderTransform>
-                                        <RotateTransform Angle="45" />
-                                    </Rectangle.RenderTransform>
-                                </Rectangle>
-                                <Rectangle Width="12.5"
-                                           Height="1.75"
-                                           RadiusX="0.875"
-                                           RadiusY="0.875"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           Fill="{StaticResource OnSurfaceVariantBrush}"
-                                           RenderTransformOrigin="0.5,0.5">
-                                    <Rectangle.RenderTransform>
-                                        <RotateTransform Angle="-45" />
-                                    </Rectangle.RenderTransform>
-                                </Rectangle>
-                            </Grid>
-                        </Button>
-                    </Grid>
-
-                    <Grid Grid.Row="1">
-                        <ScrollViewer x:Name="ModalBodyScrollViewer"
-                                      VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      MaxHeight="440">
-                            <ContentControl x:Name="ModalBodyHost"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Stretch"
-                                            Padding="0,12,6,12" />
-                        </ScrollViewer>
-
-                        <Border x:Name="ModalTopEdgeBlurHost"
-                                VerticalAlignment="Top"
-                                Height="26"
-                                Margin="0"
-                                IsHitTestVisible="False" />
-
-                        <Border x:Name="ModalBottomEdgeBlurHost"
-                                VerticalAlignment="Bottom"
-                                Height="26"
-                                Margin="0"
-                                IsHitTestVisible="False" />
-                    </Grid>
-
-                    <StackPanel x:Name="ModalFooterPanel"
-                                Grid.Row="2"
-                                Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Spacing="10" />
+                    <Border x:Name="ModalBottomEdgeBlurHost"
+                            VerticalAlignment="Bottom"
+                            Height="72"
+                            Margin="0"
+                            IsHitTestVisible="False" />
                 </Grid>
+
+                <!-- Encabezado flotando sobre el borde desenfocado superior -->
+                <Grid VerticalAlignment="Top" Padding="22,20,22,0">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <ContentControl x:Name="ModalHeaderIconHost"
+                                        VerticalAlignment="Center"
+                                        IsHitTestVisible="False" />
+                        <TextBlock x:Name="ModalTitleText"
+                                   FontSize="15"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource OnSurfaceBrush}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Button x:Name="LiquidModalCloseBtn"
+                            Width="32"
+                            Height="32"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource LiquidCircleButtonStyle}"
+                            Background="{StaticResource LiquidGlassButtonBrush}"
+                            BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
+                            Click="OnLiquidModalCloseClick">
+                        <Grid Width="14"
+                              Height="14"
+                              UseLayoutRounding="False"
+                              IsHitTestVisible="False">
+                            <Rectangle Width="12.5"
+                                       Height="1.75"
+                                       RadiusX="0.875"
+                                       RadiusY="0.875"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Fill="{StaticResource OnSurfaceVariantBrush}"
+                                       RenderTransformOrigin="0.5,0.5">
+                                <Rectangle.RenderTransform>
+                                    <RotateTransform Angle="45" />
+                                </Rectangle.RenderTransform>
+                            </Rectangle>
+                            <Rectangle Width="12.5"
+                                       Height="1.75"
+                                       RadiusX="0.875"
+                                       RadiusY="0.875"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Fill="{StaticResource OnSurfaceVariantBrush}"
+                                       RenderTransformOrigin="0.5,0.5">
+                                <Rectangle.RenderTransform>
+                                    <RotateTransform Angle="-45" />
+                                </Rectangle.RenderTransform>
+                            </Rectangle>
+                        </Grid>
+                    </Button>
+                </Grid>
+
+                <!-- Pie flotando sobre el borde desenfocado inferior -->
+                <StackPanel x:Name="ModalFooterPanel"
+                            VerticalAlignment="Bottom"
+                            Margin="22,0,22,20"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Spacing="10" />
+
+                <!-- Borde especular continuo del panel modal -->
+                <Border CornerRadius="24"
+                        BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                        BorderThickness="1"
+                        Background="Transparent"
+                        IsHitTestVisible="False" />
             </Grid>
         </Grid>
 

@@ -48,12 +48,33 @@ public static class LiquidGlassSurface
             fromTop,
             effectName: fromTop ? "ModalTopEdgeGlass" : "ModalBottomEdgeGlass",
             diagName: fromTop ? "ModalTopEdge" : "ModalBottomEdge",
-            blurAmount: 10.0f,
+            blurAmount: 16.0f,
             saturationBoost: 1.25f,
-            tintAlpha: 105,
-            r: 16,
-            g: 18,
-            b: 24);
+            tintAlpha: 28,
+            r: 18,
+            g: 20,
+            b: 27);
+
+    /// <summary>
+    /// Recorta cualquier contenedor XAML a las esquinas redondeadas indicadas usando Composition GPU.
+    /// </summary>
+    public static void AttachRoundedClip(FrameworkElement host, float cornerRadius)
+    {
+        try
+        {
+            Visual visual = ElementCompositionPreview.GetElementVisual(host);
+            Compositor compositor = visual.Compositor;
+            CompositionRoundedRectangleGeometry roundedGeo = compositor.CreateRoundedRectangleGeometry();
+            roundedGeo.CornerRadius = new Vector2(cornerRadius, cornerRadius);
+            visual.Clip = compositor.CreateGeometricClip(roundedGeo);
+            BindRoundedClipSize(host, roundedGeo);
+            RecordDiag("ModalClip: OK");
+        }
+        catch (Exception ex)
+        {
+            RecordError("ModalClip", ex);
+        }
+    }
 
     private static void AttachScrollEdgeCore(
         FrameworkElement host,
@@ -184,19 +205,7 @@ public static class LiquidGlassSurface
             tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(tintAlpha, 16, 18, 24));
             container.Children.InsertAtTop(tintSprite);
 
-            Vector2 lastSize = new(-1f, -1f);
-            void UpdateBoundsSize()
-            {
-                float w = (float)host.ActualWidth;
-                float h = (float)host.ActualHeight;
-                if (w <= 4f || h <= 4f) return;
-                if (Math.Abs(w - lastSize.X) < 0.25f && Math.Abs(h - lastSize.Y) < 0.25f) return;
-                lastSize = new Vector2(w, h);
-                roundedGeo.Size = lastSize;
-            }
-
-            UpdateBoundsSize();
-            host.SizeChanged += (_, _) => UpdateBoundsSize();
+            BindRoundedClipSize(host, roundedGeo);
 
             ElementCompositionPreview.SetElementChildVisual(host, container);
             RecordDiag($"{diagName}: OK");
@@ -206,6 +215,23 @@ public static class LiquidGlassSurface
             RecordError(diagName, ex);
             AttachSimpleFallbackBlur(host, blurAmount);
         }
+    }
+
+    private static void BindRoundedClipSize(FrameworkElement host, CompositionRoundedRectangleGeometry geometry)
+    {
+        Vector2 lastSize = new(-1f, -1f);
+        void UpdateBoundsSize()
+        {
+            float w = (float)host.ActualWidth;
+            float h = (float)host.ActualHeight;
+            if (w <= 4f || h <= 4f) return;
+            if (Math.Abs(w - lastSize.X) < 0.25f && Math.Abs(h - lastSize.Y) < 0.25f) return;
+            lastSize = new Vector2(w, h);
+            geometry.Size = lastSize;
+        }
+
+        UpdateBoundsSize();
+        host.SizeChanged += (_, _) => UpdateBoundsSize();
     }
 
     /// <summary>
