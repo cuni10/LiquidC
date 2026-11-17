@@ -179,6 +179,36 @@ public static class LiquidGlassSurface
             brightnessLift: 0.028f);
 
     /// <summary>
+    /// Adjunta lente Liquid Glass traslúcido moderado para el panel vertical de categorías izquierdo.
+    /// </summary>
+    public static void AttachLeftRailGlass(FrameworkElement host, float cornerRadius)
+        => AttachRoundedGlassCore(
+            host,
+            cornerRadius,
+            effectName: "LeftRailGlass",
+            diagName: "LeftRailPill",
+            blurAmount: 8.0f,
+            saturationBoost: 1.55f,
+            tintAlpha: 26,
+            contrastGain: 1.04f,
+            brightnessLift: 0.016f);
+
+    /// <summary>
+    /// Adjunta superficie Liquid Glass luminosa para el indicador de carga inicial de sesión.
+    /// </summary>
+    public static void AttachStartupLoadingGlass(FrameworkElement host, float cornerRadius)
+        => AttachRoundedGlassCore(
+            host,
+            cornerRadius,
+            effectName: "StartupLiquidGlass",
+            diagName: "StartupGlass",
+            blurAmount: 18.0f,
+            saturationBoost: 1.65f,
+            tintAlpha: 72,
+            contrastGain: 1.04f,
+            brightnessLift: 0.014f);
+
+    /// <summary>
     /// Adjunta superficie Liquid Glass amplia para ventanas modales (Ajustes y Archivadas)
     /// con desenfoque profundo y velo ahumado que mantiene legibilidad sin romper la estética.
     /// </summary>

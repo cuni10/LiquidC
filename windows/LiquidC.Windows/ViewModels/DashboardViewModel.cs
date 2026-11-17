@@ -427,6 +427,7 @@ public sealed class DashboardViewModel : ObservableObject
     private LocalCacheSnapshot _snapshot = new();
     private LocalDeviceSettings _deviceSettings = new();
 
+    private bool _isInitializing = true;
     private bool _isLoggedIn;
     private string _loginErrorText = string.Empty;
     private DateOnly _selectedDate;
@@ -453,6 +454,19 @@ public sealed class DashboardViewModel : ObservableObject
         ? "cuticraft@gmail.com"
         : _authService.CurrentEmail;
 
+    public bool IsInitializing
+    {
+        get => _isInitializing;
+        private set
+        {
+            if (SetProperty(ref _isInitializing, value))
+            {
+                OnPropertyChanged(nameof(StartupOverlayVisibility));
+                OnPropertyChanged(nameof(LoginOverlayVisibility));
+            }
+        }
+    }
+
     public bool IsLoggedIn
     {
         get => _isLoggedIn;
@@ -466,7 +480,8 @@ public sealed class DashboardViewModel : ObservableObject
         }
     }
 
-    public Visibility LoginOverlayVisibility => IsLoggedIn ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility StartupOverlayVisibility => IsInitializing ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility LoginOverlayVisibility => (!IsInitializing && !IsLoggedIn) ? Visibility.Visible : Visibility.Collapsed;
     public Visibility WorkspaceVisibility => IsLoggedIn ? Visibility.Visible : Visibility.Collapsed;
 
     public string LoginErrorText
@@ -614,27 +629,34 @@ public sealed class DashboardViewModel : ObservableObject
 
     public async Task InitializeAsync()
     {
-        _deviceSettings = await _cacheStore.LoadDeviceSettingsAsync();
-        bool restored = await _authService.TryRestoreSessionAsync(_deviceSettings, _cacheStore);
-
-        if (!restored)
+        try
         {
-            _snapshot = await _cacheStore.ResetAndSeedCleanSnapshotAsync();
-            IsLoggedIn = false;
+            _deviceSettings = await _cacheStore.LoadDeviceSettingsAsync();
+            bool restored = await _authService.TryRestoreSessionAsync(_deviceSettings, _cacheStore);
+
+            if (!restored)
+            {
+                _snapshot = await _cacheStore.ResetAndSeedCleanSnapshotAsync();
+                IsLoggedIn = false;
+                RebuildAllViewModels();
+                return;
+            }
+
+            _snapshot = await _cacheStore.LoadSnapshotAsync();
+            if (_snapshot.Config.SidebarCategoryIds is not null)
+            {
+                _deviceSettings.SidebarCategoryIds = [.. _snapshot.Config.SidebarCategoryIds];
+            }
+            SelectedDate = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
+            IsLoggedIn = true;
             RebuildAllViewModels();
-            return;
-        }
 
-        _snapshot = await _cacheStore.LoadSnapshotAsync();
-        if (_snapshot.Config.SidebarCategoryIds is not null)
+            _ = Task.Run(() => _firestoreWatcher.StartAuthenticatedSyncAsync(_deviceSettings));
+        }
+        finally
         {
-            _deviceSettings.SidebarCategoryIds = [.. _snapshot.Config.SidebarCategoryIds];
+            IsInitializing = false;
         }
-        SelectedDate = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
-        IsLoggedIn = true;
-        RebuildAllViewModels();
-
-        _ = Task.Run(() => _firestoreWatcher.StartAuthenticatedSyncAsync(_deviceSettings));
     }
 
     public async Task<bool> LoginWithEmailPasswordAsync(string email, string password)

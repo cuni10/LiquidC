@@ -259,15 +259,17 @@
                                  UseLayoutRounding="False" />
                     </Button>
 
-                    <!-- Center: Píldora Vertical Liquid Glass configurable desde Ajustes -->
+                    <!-- Center: Panel Vertical Liquid Glass configurable desde Ajustes -->
                     <Grid Grid.Row="1"
                           VerticalAlignment="Center"
-                          HorizontalAlignment="Center">
-                        <Border CornerRadius="26" Background="{StaticResource LiquidGlassHeaderAcrylicBrush}" />
-                        <Border CornerRadius="26"
-                                BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
+                          HorizontalAlignment="Center"
+                          UseLayoutRounding="False">
+                        <Grid x:Name="LeftRailGlassHost"
+                              IsHitTestVisible="False" />
+                        <Border CornerRadius="16"
+                                Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                                BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
                                 BorderThickness="1"
-                                Background="Transparent"
                                 IsHitTestVisible="False" />
                         <StackPanel Spacing="6" Margin="5">
                             <!-- Todo (Solar widget-2-linear) -->
@@ -860,6 +862,42 @@
                             Background="{StaticResource NeonLimeBrush}"
                             Foreground="#FF0D0E12"
                             BorderThickness="0" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <!-- CAPA 2C: CARGA INICIAL LIQUID GLASS MIENTRAS RESTAURA SESIÓN -->
+        <Grid x:Name="StartupLoadingOverlay"
+              Visibility="{x:Bind ViewModel.StartupOverlayVisibility, Mode=OneWay}"
+              Background="#5C07080B">
+            <Grid HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  UseLayoutRounding="False">
+                <Grid x:Name="StartupGlassHost"
+                      IsHitTestVisible="False" />
+                <Border CornerRadius="20"
+                        Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                        BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                        BorderThickness="1"
+                        IsHitTestVisible="False" />
+                <StackPanel Orientation="Horizontal"
+                            Spacing="12"
+                            Margin="24,16">
+                    <ProgressRing Width="18"
+                                  Height="18"
+                                  Foreground="{StaticResource NeonLimeBrush}"
+                                  IsActive="{x:Bind ViewModel.IsInitializing, Mode=OneWay}" />
+                    <TextBlock Text="LiquidC"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource OnSurfaceBrush}"
+                               VerticalAlignment="Center" />
+                    <Ellipse x:Name="StartupPulseDot"
+                             Width="8"
+                             Height="8"
+                             Fill="{StaticResource NeonLimeBrush}"
+                             VerticalAlignment="Center"
+                             UseLayoutRounding="False" />
                 </StackPanel>
             </Grid>
         </Grid>

@@ -142,12 +142,63 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachProgressiveScrollEdge(BottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
+        LiquidGlassSurface.AttachLeftRailGlass(LeftRailGlassHost, cornerRadius: 16.0f);
+        LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
         LiquidGlassSurface.AttachModalScrollEdge(ModalTopEdgeBlurHost, fromTop: true);
         LiquidGlassSurface.AttachModalScrollEdge(ModalBottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.FlushDiagnosticLog();
+
+        if (ViewModel.IsInitializing)
+        {
+            StartStartupPulseAnimation();
+        }
+    }
+
+    private void StartStartupPulseAnimation()
+    {
+        try
+        {
+            Visual dotVisual = ElementCompositionPreview.GetElementVisual(StartupPulseDot);
+            Compositor compositor = dotVisual.Compositor;
+            dotVisual.CenterPoint = new Vector3(4.0f, 4.0f, 0.0f);
+
+            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.45f, 0.05f), new Vector2(0.55f, 0.95f));
+            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            opacityAnim.InsertKeyFrame(0.0f, 0.38f, ease);
+            opacityAnim.InsertKeyFrame(0.5f, 1.00f, ease);
+            opacityAnim.InsertKeyFrame(1.0f, 0.38f, ease);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(950);
+            opacityAnim.IterationBehavior = AnimationIterationBehavior.Forever;
+
+            var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
+            scaleAnim.InsertKeyFrame(0.0f, new Vector3(0.85f, 0.85f, 1.0f), ease);
+            scaleAnim.InsertKeyFrame(0.5f, new Vector3(1.18f, 1.18f, 1.0f), ease);
+            scaleAnim.InsertKeyFrame(1.0f, new Vector3(0.85f, 0.85f, 1.0f), ease);
+            scaleAnim.Duration = TimeSpan.FromMilliseconds(950);
+            scaleAnim.IterationBehavior = AnimationIterationBehavior.Forever;
+
+            dotVisual.StartAnimation("Opacity", opacityAnim);
+            dotVisual.StartAnimation("Scale", scaleAnim);
+        }
+        catch
+        {
+        }
+    }
+
+    private void StopStartupPulseAnimation()
+    {
+        try
+        {
+            Visual dotVisual = ElementCompositionPreview.GetElementVisual(StartupPulseDot);
+            dotVisual.StopAnimation("Opacity");
+            dotVisual.StopAnimation("Scale");
+        }
+        catch
+        {
+        }
     }
 
     private async void OnActivityMatrixCellTappedAsync(GridCellViewModel cell)
@@ -382,7 +433,9 @@ public sealed partial class MainWindow : Window
 
     private async Task InitializeViewModelAndWallpaperAsync()
     {
+        ApplyLocalWallpaper();
         await ViewModel.InitializeAsync();
+        StopStartupPulseAnimation();
         ApplyLocalWallpaper();
     }
 
