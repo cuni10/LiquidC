@@ -475,21 +475,15 @@
                 <Grid HorizontalAlignment="Center"
                       VerticalAlignment="Center"
                       UseLayoutRounding="False">
-                    <!-- Lente óptico vivo Composition Liquid Glass (núcleo + aro Fresnel neutro) -->
+                    <!-- Lente óptico vivo Composition Liquid Glass plano (desenfoque trasero visible) -->
                     <Grid x:Name="TopPillGlassHost"
                           IsHitTestVisible="False" />
 
-                    <!-- Cuerpo de cristal neutro tipo '+' sin verde + borde especular nivelado -->
+                    <!-- Tinte de vidrio neutro sutil y borde fino parejo -->
                     <Border CornerRadius="20"
                             Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
                             BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
                             BorderThickness="1"
-                            IsHitTestVisible="False" />
-
-                    <!-- Brillo sutil superior tipo domo -->
-                    <Border CornerRadius="20"
-                            Margin="1"
-                            Background="{StaticResource LiquidGlassCapsuleDomeSheenBrush}"
                             IsHitTestVisible="False" />
 
                     <StackPanel Orientation="Horizontal" Spacing="4" Margin="4">

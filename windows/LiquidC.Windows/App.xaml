@@ -46,17 +46,16 @@
                 <GradientStop Color="#2EFFFFFF" Offset="1.0" />
             </LinearGradientBrush>
 
-            <!-- Óptica Liquid Glass refinada y simétrica para Cabezal Flotante Superior -->
+            <!-- Óptica Liquid Glass plana y traslúcida para Cápsula Superior -->
             <LinearGradientBrush x:Key="LiquidGlassNeutralFillGradientBrush" StartPoint="0.5,0" EndPoint="0.5,1">
-                <GradientStop Color="#22FFFFFF" Offset="0.0" />
-                <GradientStop Color="#0AFFFFFF" Offset="0.48" />
-                <GradientStop Color="#16FFFFFF" Offset="1.0" />
+                <GradientStop Color="#0DFFFFFF" Offset="0.0" />
+                <GradientStop Color="#07FFFFFF" Offset="0.5" />
+                <GradientStop Color="#0AFFFFFF" Offset="1.0" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="LiquidGlassCapsuleSpecularRimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
-                <GradientStop Color="#66FFFFFF" Offset="0.0" />
-                <GradientStop Color="#24FFFFFF" Offset="0.28" />
-                <GradientStop Color="#12FFFFFF" Offset="0.55" />
-                <GradientStop Color="#30FFFFFF" Offset="1.0" />
+                <GradientStop Color="#3CFFFFFF" Offset="0.0" />
+                <GradientStop Color="#22FFFFFF" Offset="0.5" />
+                <GradientStop Color="#2AFFFFFF" Offset="1.0" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="LiquidGlassCapsuleDomeSheenBrush" StartPoint="0.5,0" EndPoint="0.5,1">
                 <GradientStop Color="#14FFFFFF" Offset="0.0" />

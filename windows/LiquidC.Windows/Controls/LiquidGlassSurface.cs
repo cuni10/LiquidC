@@ -1,8 +1,5 @@
 using System.Numerics;
-using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Effects;
-using Microsoft.Graphics.Canvas.UI.Composition;
-using Microsoft.Graphics.DirectX;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
@@ -84,8 +81,8 @@ public static class LiquidGlassSurface
     }
 
     /// <summary>
-    /// Adjunta lente Liquid Glass en cápsula imitando el vidrio cristalino del botón '+' superior pero en tono neutro:
-    /// núcleo cristalino transparente + aro óptico Fresnel perimetral suave sin tinte verde ni inclinación.
+    /// Adjunta lente Liquid Glass plano y limpio para la cápsula superior: desenfoque trasero
+    /// bien visible sin contraste exagerado de aclarado/oscurecido tipo burbuja.
     /// </summary>
     public static void AttachCapsuleGlass(FrameworkElement host, float cornerRadius)
     {
@@ -99,109 +96,39 @@ public static class LiquidGlassSurface
             roundedGeo.CornerRadius = new Vector2(cornerRadius, cornerRadius);
             container.Clip = compositor.CreateGeometricClip(roundedGeo);
 
+            // Desenfoque más directo (10px) y saturación contenida para que el contenido trasero se note tras el vidrio.
             CompositionEffectBrush coreBrush = CreateVibrantGlassBrush(
                 compositor,
-                effectName: "CapsuleCore",
-                blurAmount: 12.0f,
-                saturationBoost: 1.65f,
-                contrastGain: 1.02f,
-                brightnessLift: 0.006f);
+                effectName: "CapsuleFlatGlass",
+                blurAmount: 10.0f,
+                saturationBoost: 1.35f,
+                contrastGain: 1.00f,
+                brightnessLift: 0.0f);
 
             SpriteVisual coreSprite = compositor.CreateSpriteVisual();
             coreSprite.RelativeSizeAdjustment = Vector2.One;
             coreSprite.Brush = coreBrush;
             container.Children.InsertAtTop(coreSprite);
 
-            // Capa 2: aro Fresnel perimetral neutro replicando el volumen tipo gota del botón circular '+'.
-            CompositionGraphicsDevice graphicsDevice = CanvasComposition.CreateCompositionGraphicsDevice(
-                compositor,
-                CanvasDevice.GetSharedDevice());
-
-            CompositionDrawingSurface? rimSurface = null;
-            CompositionSurfaceBrush rimMaskBrush = compositor.CreateSurfaceBrush();
-            rimMaskBrush.Stretch = CompositionStretch.Fill;
-
-            CompositionEffectBrush rimCausticBrush = CreateVibrantGlassBrush(
-                compositor,
-                effectName: "CapsuleFresnelRim",
-                blurAmount: 6.0f,
-                saturationBoost: 1.85f,
-                contrastGain: 1.05f,
-                brightnessLift: 0.024f);
-
-            SpriteVisual rimSprite = compositor.CreateSpriteVisual();
-            rimSprite.RelativeSizeAdjustment = Vector2.One;
-            rimSprite.Brush = CreateMaskedBrush(compositor, rimCausticBrush, rimMaskBrush);
-            container.Children.InsertAtTop(rimSprite);
+            // Tinte oscuro ligero y plano (~17%) para mantener contraste sin ocultar el blur trasero.
+            SpriteVisual tintSprite = compositor.CreateSpriteVisual();
+            tintSprite.RelativeSizeAdjustment = Vector2.One;
+            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(44, 16, 18, 24));
+            container.Children.InsertAtTop(tintSprite);
 
             Vector2 lastSize = new(-1f, -1f);
-
-            void UpdateCapsuleGeometry()
+            void UpdateCapsuleSize()
             {
                 float w = (float)host.ActualWidth;
                 float h = (float)host.ActualHeight;
                 if (w <= 4f || h <= 4f) return;
-                if (Math.Abs(w - lastSize.X) < 0.5f && Math.Abs(h - lastSize.Y) < 0.5f) return;
+                if (Math.Abs(w - lastSize.X) < 0.25f && Math.Abs(h - lastSize.Y) < 0.25f) return;
                 lastSize = new Vector2(w, h);
-
                 roundedGeo.Size = lastSize;
-
-                try
-                {
-                    var targetSize = new global::Windows.Foundation.Size(w, h);
-                    if (rimSurface is null)
-                    {
-                        rimSurface = graphicsDevice.CreateDrawingSurface(
-                            targetSize,
-                            DirectXPixelFormat.B8G8R8A8UIntNormalized,
-                            DirectXAlphaMode.Premultiplied);
-                        rimMaskBrush.Surface = rimSurface;
-                    }
-                    else
-                    {
-                        rimSurface.Resize(new global::Windows.Graphics.SizeInt32(
-                            Math.Max(1, (int)Math.Ceiling(w)),
-                            Math.Max(1, (int)Math.Ceiling(h))));
-                    }
-
-                    using CanvasDrawingSession ds = CanvasComposition.CreateDrawingSession(rimSurface);
-                    using var cmd = new CanvasCommandList(ds);
-                    using (CanvasDrawingSession cds = cmd.CreateDrawingSession())
-                    {
-                        cds.Clear(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
-                        float inset = 2.0f;
-                        float rw = Math.Max(1f, w - inset * 2f);
-                        float rh = Math.Max(1f, h - inset * 2f);
-                        float rr = Math.Max(1f, cornerRadius - inset);
-                        cds.DrawRoundedRectangle(
-                            inset,
-                            inset,
-                            rw,
-                            rh,
-                            rr,
-                            rr,
-                            global::Windows.UI.Color.FromArgb(128, 255, 255, 255),
-                            strokeWidth: 4.5f);
-                    }
-
-                    using var rimBlur = new GaussianBlurEffect
-                    {
-                        BlurAmount = 3.0f,
-                        BorderMode = EffectBorderMode.Soft,
-                        Source = cmd
-                    };
-
-                    ds.Clear(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
-                    ds.DrawImage(rimBlur);
-                }
-                catch
-                {
-                    // Si Win2D surface falla en algún dispositivo, el núcleo desenfocado principal sigue intacto.
-                }
             }
 
-            UpdateCapsuleGeometry();
-            host.SizeChanged += (_, _) => UpdateCapsuleGeometry();
+            UpdateCapsuleSize();
+            host.SizeChanged += (_, _) => UpdateCapsuleSize();
 
             ElementCompositionPreview.SetElementChildVisual(host, container);
             RecordDiag("TopPillCapsule: OK");
@@ -209,7 +136,7 @@ public static class LiquidGlassSurface
         catch (Exception ex)
         {
             RecordError("TopPillCapsule", ex);
-            AttachSimpleFallbackBlur(host, 12.0f);
+            AttachSimpleFallbackBlur(host, 10.0f);
         }
     }
 
