@@ -28,6 +28,10 @@ public sealed partial class MainWindow : Window
     private const uint WM_SETICON = 0x0080;
     private const uint IMAGE_ICON = 1;
     private const uint LR_LOADFROMFILE = 0x0010;
+    private const int DWMWA_CLOAK = 13;
+    private const int DWMWA_CLOAKED = 14;
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    private const int DWMWA_CAPTION_COLOR = 35;
     private const nuint MinSizeSubclassId = 101;
     private const double MinWindowDipWidth = 920.0;
     private const double MinWindowDipHeight = 600.0;
@@ -40,7 +44,8 @@ public sealed partial class MainWindow : Window
     private SubclassProc? _subclassDelegate;
     private bool _liquidGlassInitialized;
     private bool _startupRevealStarted;
-    private LiquidGlassSurface.StartupGlassHandle? _startupGlassHandle;
+    private bool _isWindowUncloaked;
+    private readonly TaskCompletionSource _windowUncloakedTcs = new();
     private string? _loadedWallpaperPath;
     private TaskCompletionSource<bool>? _activeModalTcs;
 
@@ -84,9 +89,11 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBarDragRegion);
 
         _hWnd = WindowNative.GetWindowHandle(this);
+        PrepareDarkDwmAndCloak(_hWnd);
         InstallMinMaxWindowSubclass(_hWnd);
         ApplyInitialDpiAwareWindowSize(_hWnd);
         ApplyWindowIcons(_hWnd);
+        _ = EnsureUncloakedFailsafeAsync();
 
         this.Activated += async (_, args) =>
         {
@@ -169,7 +176,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachLeftRailGlass(LeftRailGlassHost, cornerRadius: 16.0f);
-        _startupGlassHandle = LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost);
+        LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
@@ -177,13 +184,83 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachModalScrollEdge(ModalBottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.FlushDiagnosticLog();
 
-        if (ViewModel.IsInitializing)
-        {
-            StartStartupPulseAnimation();
-        }
-        else if (!_startupRevealStarted)
+        StartStartupPulseAnimation();
+        _ = UncloakAfterFirstFrameAsync();
+
+        if (!ViewModel.IsInitializing && !_startupRevealStarted)
         {
             _ = RevealFromStartupGlassAsync();
+        }
+    }
+
+    private void PrepareDarkDwmAndCloak(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return;
+        try
+        {
+            int darkMode = 1;
+            _ = DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
+
+            // COLORREF 0x00BBGGRR matching #FF0D0E12 so DWM never paints a light frame before XAML loads.
+            int captionColor = 0x00120E0D;
+            _ = DwmSetWindowAttribute(hWnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+
+            int cloak = 1;
+            int hrCloak = DwmSetWindowAttribute(hWnd, DWMWA_CLOAK, ref cloak, sizeof(int));
+            LiquidGlassSurface.RecordDiag($"StartupCloak: hr=0x{hrCloak:X}");
+        }
+        catch
+        {
+            _windowUncloakedTcs.TrySetResult();
+        }
+    }
+
+    private async Task UncloakAfterFirstFrameAsync()
+    {
+        try
+        {
+            RootGrid.UpdateLayout();
+            await Task.Delay(90);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            UncloakWindow();
+        }
+    }
+
+    private async Task EnsureUncloakedFailsafeAsync()
+    {
+        await Task.Delay(350);
+        UncloakWindow();
+    }
+
+    private void UncloakWindow()
+    {
+        if (_isWindowUncloaked) return;
+        _isWindowUncloaked = true;
+
+        try
+        {
+            if (_hWnd != IntPtr.Zero)
+            {
+                int cloak = 0;
+                int hrUncloak = DwmSetWindowAttribute(_hWnd, DWMWA_CLOAK, ref cloak, sizeof(int));
+                int cloakedState = -1;
+                _ = DwmGetWindowAttribute(_hWnd, DWMWA_CLOAKED, out cloakedState, sizeof(int));
+                bool visible = IsWindowVisible(_hWnd);
+                LiquidGlassSurface.RecordDiag($"StartupUncloak: hr=0x{hrUncloak:X} cloaked={cloakedState} visible={visible}");
+                LiquidGlassSurface.FlushDiagnosticLog();
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _windowUncloakedTcs.TrySetResult();
         }
     }
 
@@ -480,23 +557,26 @@ public sealed partial class MainWindow : Window
 
         try
         {
+            await Task.WhenAny(_windowUncloakedTcs.Task, Task.Delay(400));
+            await Task.Delay(130);
+
             FrameworkElement targetRoot = ViewModel.IsLoggedIn ? WorkspaceRootGrid : LoginRootGrid;
             targetRoot.UpdateLayout();
 
             Visual targetVisual = ElementCompositionPreview.GetElementVisual(targetRoot);
             Compositor compositor = targetVisual.Compositor;
-            var easeOut = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1.0f), new Vector2(0.36f, 1.0f));
+            var easeOut = compositor.CreateCubicBezierEasingFunction(new Vector2(0.19f, 1.0f), new Vector2(0.22f, 1.0f));
 
             // Fase 1: el contenido carga y aparece suavemente por debajo del desenfoque completo.
             var underlayAnim = compositor.CreateScalarKeyFrameAnimation();
             underlayAnim.InsertKeyFrame(0.0f, 0.0f);
             underlayAnim.InsertKeyFrame(1.0f, 1.0f, easeOut);
-            underlayAnim.Duration = TimeSpan.FromMilliseconds(240);
+            underlayAnim.Duration = TimeSpan.FromMilliseconds(220);
             targetVisual.StartAnimation("Opacity", underlayAnim);
 
-            await Task.Delay(180);
+            await Task.Delay(150);
 
-            // Fase 2: el ícono central se desvanece y el desenfoque Liquid Glass se disuelve progresivamente.
+            // Fase 2: la cortina Liquid Glass se desliza hacia arriba estilo desbloqueo de iPhone.
             StopStartupPulseAnimation();
 
             var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
@@ -507,36 +587,25 @@ public sealed partial class MainWindow : Window
             iconVisual.CenterPoint = new Vector3(42.0f, 42.0f, 0.0f);
             var iconOpacityAnim = compositor.CreateScalarKeyFrameAnimation();
             iconOpacityAnim.InsertKeyFrame(1.0f, 0.0f, easeOut);
-            iconOpacityAnim.Duration = TimeSpan.FromMilliseconds(320);
+            iconOpacityAnim.Duration = TimeSpan.FromMilliseconds(240);
             iconVisual.StartAnimation("Opacity", iconOpacityAnim);
 
             var iconScaleAnim = compositor.CreateVector3KeyFrameAnimation();
             iconScaleAnim.InsertKeyFrame(1.0f, new Vector3(0.90f, 0.90f, 1.0f), easeOut);
-            iconScaleAnim.Duration = TimeSpan.FromMilliseconds(320);
+            iconScaleAnim.Duration = TimeSpan.FromMilliseconds(240);
             iconVisual.StartAnimation("Scale", iconScaleAnim);
 
-            Visual sheenVisual = ElementCompositionPreview.GetElementVisual(StartupSheenBorder);
-            var sheenOpacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            sheenOpacityAnim.InsertKeyFrame(1.0f, 0.0f, easeOut);
-            sheenOpacityAnim.Duration = TimeSpan.FromMilliseconds(460);
-            sheenVisual.StartAnimation("Opacity", sheenOpacityAnim);
-
-            if (_startupGlassHandle is not null)
-            {
-                var tintOpacityAnim = compositor.CreateScalarKeyFrameAnimation();
-                tintOpacityAnim.InsertKeyFrame(1.0f, 0.0f, easeOut);
-                tintOpacityAnim.Duration = TimeSpan.FromMilliseconds(520);
-                _startupGlassHandle.TintVisual.StartAnimation("Opacity", tintOpacityAnim);
-
-                var blurAnim = compositor.CreateScalarKeyFrameAnimation();
-                blurAnim.InsertKeyFrame(0.0f, 26.0f);
-                blurAnim.InsertKeyFrame(1.0f, 0.0f, easeOut);
-                blurAnim.Duration = TimeSpan.FromMilliseconds(560);
-                _startupGlassHandle.BlurBrush.StartAnimation("StartupBlur.BlurAmount", blurAnim);
-            }
+            Visual overlayVisual = ElementCompositionPreview.GetElementVisual(StartupLoadingOverlay);
+            float slideDistance = (float)Math.Max(RootGrid.ActualHeight + 28.0, 900.0);
+            var slideAnim = compositor.CreateVector3KeyFrameAnimation();
+            slideAnim.InsertKeyFrame(0.0f, Vector3.Zero);
+            slideAnim.InsertKeyFrame(1.0f, new Vector3(0.0f, -slideDistance, 0.0f), easeOut);
+            slideAnim.Duration = TimeSpan.FromMilliseconds(540);
+            overlayVisual.StartAnimation("Offset", slideAnim);
 
             batch.End();
-            await Task.WhenAny(batchDone.Task, Task.Delay(750));
+            await Task.WhenAny(batchDone.Task, Task.Delay(720));
+            LiquidGlassSurface.RecordDiag($"StartupSlideUp: OK(dist={slideDistance:F0})");
         }
         catch
         {
@@ -545,8 +614,10 @@ public sealed partial class MainWindow : Window
         {
             StopStartupPulseAnimation();
             StartupLoadingOverlay.Visibility = Visibility.Collapsed;
+            ElementCompositionPreview.GetElementVisual(StartupLoadingOverlay).Offset = Vector3.Zero;
             ElementCompositionPreview.GetElementVisual(WorkspaceRootGrid).Opacity = 1.0f;
             ElementCompositionPreview.GetElementVisual(LoginRootGrid).Opacity = 1.0f;
+            LiquidGlassSurface.FlushDiagnosticLog();
         }
     }
 
@@ -1472,6 +1543,23 @@ public sealed partial class MainWindow : Window
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(
+        IntPtr hwnd,
+        int attr,
+        ref int attrValue,
+        int attrSize);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(
+        IntPtr hwnd,
+        int attr,
+        out int attrValue,
+        int attrSize);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT
