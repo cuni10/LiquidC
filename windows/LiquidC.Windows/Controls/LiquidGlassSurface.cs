@@ -1,5 +1,8 @@
 using System.Numerics;
+using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Effects;
+using Microsoft.Graphics.Canvas.UI.Composition;
+using Microsoft.Graphics.DirectX;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
@@ -9,7 +12,7 @@ namespace LiquidC.Windows.Controls;
 /// <summary>
 /// Superficies ópticas Liquid Glass aceleradas en GPU con Microsoft.UI.Composition y Win2D.
 /// Usa curvas suavizadas tipo coseno (17 paradas) para evitar escalonado de bandas en bordes,
-/// realce cromático Rec.709 sin desplazamiento de brillo artificial y diagnóstico explícito.
+/// lente Fresnel perimetral en cápsulas y orbes, y diagnóstico explícito de compilación de efectos.
 /// </summary>
 public static class LiquidGlassSurface
 {
@@ -81,7 +84,8 @@ public static class LiquidGlassSurface
     }
 
     /// <summary>
-    /// Adjunta lente Liquid Glass vivo recortado en forma de cápsula redondeada sobre el fondo real.
+    /// Adjunta lente Liquid Glass en cápsula imitando el vidrio cristalino del botón '+' superior pero en tono neutro:
+    /// núcleo cristalino transparente + aro óptico Fresnel perimetral suave sin tinte verde ni inclinación.
     /// </summary>
     public static void AttachCapsuleGlass(FrameworkElement host, float cornerRadius)
     {
@@ -95,26 +99,110 @@ public static class LiquidGlassSurface
             roundedGeo.CornerRadius = new Vector2(cornerRadius, cornerRadius);
             container.Clip = compositor.CreateGeometricClip(roundedGeo);
 
-            CompositionEffectBrush lensBrush = CreateVibrantGlassBrush(
+            CompositionEffectBrush coreBrush = CreateVibrantGlassBrush(
                 compositor,
-                effectName: "CapsuleLens",
-                blurAmount: 14.0f,
-                saturationBoost: 1.55f,
+                effectName: "CapsuleCore",
+                blurAmount: 12.0f,
+                saturationBoost: 1.65f,
                 contrastGain: 1.02f,
-                brightnessLift: 0.0f);
+                brightnessLift: 0.006f);
 
-            SpriteVisual lensSprite = compositor.CreateSpriteVisual();
-            lensSprite.RelativeSizeAdjustment = Vector2.One;
-            lensSprite.Brush = lensBrush;
-            container.Children.InsertAtTop(lensSprite);
+            SpriteVisual coreSprite = compositor.CreateSpriteVisual();
+            coreSprite.RelativeSizeAdjustment = Vector2.One;
+            coreSprite.Brush = coreBrush;
+            container.Children.InsertAtTop(coreSprite);
 
-            // Cristal oscuro ahumado refinado sin saturación blanca exagerada.
-            SpriteVisual tintSprite = compositor.CreateSpriteVisual();
-            tintSprite.RelativeSizeAdjustment = Vector2.One;
-            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(68, 16, 18, 24));
-            container.Children.InsertAtTop(tintSprite);
+            // Capa 2: aro Fresnel perimetral neutro replicando el volumen tipo gota del botón circular '+'.
+            CompositionGraphicsDevice graphicsDevice = CanvasComposition.CreateCompositionGraphicsDevice(
+                compositor,
+                CanvasDevice.GetSharedDevice());
 
-            BindClipSize(host, roundedGeo);
+            CompositionDrawingSurface? rimSurface = null;
+            CompositionSurfaceBrush rimMaskBrush = compositor.CreateSurfaceBrush();
+            rimMaskBrush.Stretch = CompositionStretch.Fill;
+
+            CompositionEffectBrush rimCausticBrush = CreateVibrantGlassBrush(
+                compositor,
+                effectName: "CapsuleFresnelRim",
+                blurAmount: 6.0f,
+                saturationBoost: 1.85f,
+                contrastGain: 1.05f,
+                brightnessLift: 0.024f);
+
+            SpriteVisual rimSprite = compositor.CreateSpriteVisual();
+            rimSprite.RelativeSizeAdjustment = Vector2.One;
+            rimSprite.Brush = CreateMaskedBrush(compositor, rimCausticBrush, rimMaskBrush);
+            container.Children.InsertAtTop(rimSprite);
+
+            Vector2 lastSize = new(-1f, -1f);
+
+            void UpdateCapsuleGeometry()
+            {
+                float w = (float)host.ActualWidth;
+                float h = (float)host.ActualHeight;
+                if (w <= 4f || h <= 4f) return;
+                if (Math.Abs(w - lastSize.X) < 0.5f && Math.Abs(h - lastSize.Y) < 0.5f) return;
+                lastSize = new Vector2(w, h);
+
+                roundedGeo.Size = lastSize;
+
+                try
+                {
+                    var targetSize = new global::Windows.Foundation.Size(w, h);
+                    if (rimSurface is null)
+                    {
+                        rimSurface = graphicsDevice.CreateDrawingSurface(
+                            targetSize,
+                            DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                            DirectXAlphaMode.Premultiplied);
+                        rimMaskBrush.Surface = rimSurface;
+                    }
+                    else
+                    {
+                        rimSurface.Resize(new global::Windows.Graphics.SizeInt32(
+                            Math.Max(1, (int)Math.Ceiling(w)),
+                            Math.Max(1, (int)Math.Ceiling(h))));
+                    }
+
+                    using CanvasDrawingSession ds = CanvasComposition.CreateDrawingSession(rimSurface);
+                    using var cmd = new CanvasCommandList(ds);
+                    using (CanvasDrawingSession cds = cmd.CreateDrawingSession())
+                    {
+                        cds.Clear(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
+                        float inset = 2.0f;
+                        float rw = Math.Max(1f, w - inset * 2f);
+                        float rh = Math.Max(1f, h - inset * 2f);
+                        float rr = Math.Max(1f, cornerRadius - inset);
+                        cds.DrawRoundedRectangle(
+                            inset,
+                            inset,
+                            rw,
+                            rh,
+                            rr,
+                            rr,
+                            global::Windows.UI.Color.FromArgb(128, 255, 255, 255),
+                            strokeWidth: 4.5f);
+                    }
+
+                    using var rimBlur = new GaussianBlurEffect
+                    {
+                        BlurAmount = 3.0f,
+                        BorderMode = EffectBorderMode.Soft,
+                        Source = cmd
+                    };
+
+                    ds.Clear(global::Windows.UI.Color.FromArgb(0, 0, 0, 0));
+                    ds.DrawImage(rimBlur);
+                }
+                catch
+                {
+                    // Si Win2D surface falla en algún dispositivo, el núcleo desenfocado principal sigue intacto.
+                }
+            }
+
+            UpdateCapsuleGeometry();
+            host.SizeChanged += (_, _) => UpdateCapsuleGeometry();
+
             ElementCompositionPreview.SetElementChildVisual(host, container);
             RecordDiag("TopPillCapsule: OK");
         }
@@ -308,24 +396,6 @@ public static class LiquidGlassSurface
         maskBrush.Source = source;
         maskBrush.Mask = mask;
         return maskBrush;
-    }
-
-    private static void BindClipSize(FrameworkElement host, CompositionRoundedRectangleGeometry geometry)
-    {
-        Vector2 last = new(-1f, -1f);
-
-        void Apply()
-        {
-            float w = (float)host.ActualWidth;
-            float h = (float)host.ActualHeight;
-            if (w <= 0f || h <= 0f) return;
-            if (Math.Abs(w - last.X) < 0.25f && Math.Abs(h - last.Y) < 0.25f) return;
-            last = new Vector2(w, h);
-            geometry.Size = last;
-        }
-
-        Apply();
-        host.SizeChanged += (_, _) => Apply();
     }
 
     private static void BindCircleClipSize(FrameworkElement host, CompositionEllipseGeometry geometry)

@@ -58,14 +58,25 @@
                                     BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
                                     Tag="{x:Bind Id}"
                                     Click="OnAddActivityInCategoryClick">
-                                <Path Width="14"
+                                <Grid Width="14"
                                       Height="14"
-                                      Data="{x:Bind vm:SolarSystemIcons.Plus14}"
-                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                      StrokeThickness="1.8"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      UseLayoutRounding="True" />
+                                      UseLayoutRounding="False"
+                                      IsHitTestVisible="False">
+                                    <Rectangle Width="9.5"
+                                               Height="1.75"
+                                               RadiusX="0.875"
+                                               RadiusY="0.875"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Fill="{StaticResource OnSurfaceVariantBrush}" />
+                                    <Rectangle Width="1.75"
+                                               Height="9.5"
+                                               RadiusX="0.875"
+                                               RadiusY="0.875"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Fill="{StaticResource OnSurfaceVariantBrush}" />
+                                </Grid>
                             </Button>
                         </Grid>
 
@@ -106,17 +117,15 @@
                                                     <Grid Grid.Column="0"
                                                           Width="26"
                                                           Height="26"
-                                                          VerticalAlignment="Center">
-                                                        <Rectangle RadiusX="8"
-                                                                   RadiusY="8"
-                                                                   Fill="{x:Bind CheckIndicatorFill, Mode=OneWay}" />
-                                                        <Rectangle RadiusX="8"
-                                                                   RadiusY="8"
+                                                          VerticalAlignment="Center"
+                                                          UseLayoutRounding="False">
+                                                        <Rectangle Margin="0.5"
+                                                                   RadiusX="7.5"
+                                                                   RadiusY="7.5"
+                                                                   Fill="{x:Bind CheckIndicatorFill, Mode=OneWay}"
                                                                    Stroke="{x:Bind CheckIndicatorBorder, Mode=OneWay}"
                                                                    StrokeThickness="1.25"
-                                                                   Margin="0.5"
-                                                                   Fill="Transparent"
-                                                                   IsHitTestVisible="False" />
+                                                                   UseLayoutRounding="False" />
                                                         <Path Width="14"
                                                               Height="14"
                                                               HorizontalAlignment="Center"
@@ -464,13 +473,22 @@
                   Padding="24,38,24,0"
                   Canvas.ZIndex="2">
                 <Grid HorizontalAlignment="Center"
-                      VerticalAlignment="Center">
-                    <!-- Lente óptico vivo Composition Liquid Glass -->
+                      VerticalAlignment="Center"
+                      UseLayoutRounding="False">
+                    <!-- Lente óptico vivo Composition Liquid Glass (núcleo + aro Fresnel neutro) -->
                     <Grid x:Name="TopPillGlassHost"
                           IsHitTestVisible="False" />
 
+                    <!-- Cuerpo de cristal neutro tipo '+' sin verde + borde especular nivelado -->
+                    <Border CornerRadius="20"
+                            Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                            BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                            BorderThickness="1"
+                            IsHitTestVisible="False" />
+
                     <!-- Brillo sutil superior tipo domo -->
                     <Border CornerRadius="20"
+                            Margin="1"
                             Background="{StaticResource LiquidGlassCapsuleDomeSheenBrush}"
                             IsHitTestVisible="False" />
 
@@ -484,6 +502,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <Path Width="14"
                                       Height="14"
+                                      VerticalAlignment="Center"
                                       Data="{x:Bind vm:SolarSystemIcons.Calendar14}"
                                       Stroke="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}"
                                       StrokeThickness="1.6"
@@ -494,6 +513,7 @@
                                 <TextBlock Text="Hoy"
                                            FontSize="13"
                                            FontWeight="SemiBold"
+                                           VerticalAlignment="Center"
                                            Foreground="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}" />
                             </StackPanel>
                         </Button>
@@ -507,16 +527,10 @@
                             <TextBlock Text="Ayer"
                                        FontSize="13"
                                        FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
                                        Foreground="{x:Bind ViewModel.YesterdayPillForeground, Mode=OneWay}" />
                         </Button>
                     </StackPanel>
-
-                    <!-- Borde especular cristalino fino -->
-                    <Border CornerRadius="20"
-                            BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
-                            BorderThickness="1"
-                            Background="Transparent"
-                            IsHitTestVisible="False" />
                 </Grid>
 
                 <!-- Botón circular superior '+' compacto con lente Liquid Glass (sin aura verde externa) -->

@@ -406,12 +406,12 @@ public sealed class DashboardViewModel : ObservableObject
     {
         var brush = new LinearGradientBrush
         {
-            StartPoint = new global::Windows.Foundation.Point(0.1, 0),
-            EndPoint = new global::Windows.Foundation.Point(0.9, 1)
+            StartPoint = new global::Windows.Foundation.Point(0.5, 0),
+            EndPoint = new global::Windows.Foundation.Point(0.5, 1)
         };
-        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(62, 255, 255, 255), Offset = 0.0 });
-        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(14, 255, 255, 255), Offset = 0.5 });
-        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(34, 255, 255, 255), Offset = 1.0 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(72, 255, 255, 255), Offset = 0.0 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(20, 255, 255, 255), Offset = 0.5 });
+        brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(38, 255, 255, 255), Offset = 1.0 });
         return brush;
     }
     private static readonly SolidColorBrush NeonLimeBrush = new(Color.FromArgb(255, 184, 245, 0));

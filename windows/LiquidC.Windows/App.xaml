@@ -46,13 +46,17 @@
                 <GradientStop Color="#2EFFFFFF" Offset="1.0" />
             </LinearGradientBrush>
 
-            <!-- Óptica Liquid Glass refinada para Cabezal Flotante Superior -->
-            <LinearGradientBrush x:Key="LiquidGlassCapsuleSpecularRimBrush" StartPoint="0.08,0" EndPoint="0.92,1">
-                <GradientStop Color="#5CFFFFFF" Offset="0.0" />
-                <GradientStop Color="#22FFFFFF" Offset="0.24" />
-                <GradientStop Color="#0EFFFFFF" Offset="0.52" />
-                <GradientStop Color="#1CFFFFFF" Offset="0.80" />
-                <GradientStop Color="#38FFFFFF" Offset="1.0" />
+            <!-- Óptica Liquid Glass refinada y simétrica para Cabezal Flotante Superior -->
+            <LinearGradientBrush x:Key="LiquidGlassNeutralFillGradientBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Color="#22FFFFFF" Offset="0.0" />
+                <GradientStop Color="#0AFFFFFF" Offset="0.48" />
+                <GradientStop Color="#16FFFFFF" Offset="1.0" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LiquidGlassCapsuleSpecularRimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Color="#66FFFFFF" Offset="0.0" />
+                <GradientStop Color="#24FFFFFF" Offset="0.28" />
+                <GradientStop Color="#12FFFFFF" Offset="0.55" />
+                <GradientStop Color="#30FFFFFF" Offset="1.0" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="LiquidGlassCapsuleDomeSheenBrush" StartPoint="0.5,0" EndPoint="0.5,1">
                 <GradientStop Color="#14FFFFFF" Offset="0.0" />
@@ -111,12 +115,14 @@
                                         </VisualState>
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
-                                <Ellipse Fill="{TemplateBinding Background}" />
-                                <Ellipse x:Name="HoverFill" Fill="#1EFFFFFF" Opacity="0" />
-                                <Ellipse Stroke="{TemplateBinding BorderBrush}"
-                                         StrokeThickness="1.2"
+                                <Ellipse Margin="0.6"
+                                         Fill="{TemplateBinding Background}"
+                                         Stroke="{TemplateBinding BorderBrush}"
+                                         StrokeThickness="1.15" />
+                                <Ellipse x:Name="HoverFill"
                                          Margin="0.6"
-                                         IsHitTestVisible="False" />
+                                         Fill="#1EFFFFFF"
+                                         Opacity="0" />
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                   VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                                   UseLayoutRounding="True"
@@ -239,21 +245,18 @@
                                         </VisualState>
                                     </VisualStateGroup>
                                 </VisualStateManager.VisualStateGroups>
-                                <Rectangle RadiusX="5"
+                                <Rectangle Margin="0.5"
+                                           RadiusX="5"
                                            RadiusY="5"
-                                           Fill="{TemplateBinding Background}" />
+                                           Fill="{TemplateBinding Background}"
+                                           Stroke="{TemplateBinding BorderBrush}"
+                                           StrokeThickness="1.15" />
                                 <Rectangle x:Name="HoverRect"
+                                           Margin="0.5"
                                            RadiusX="5"
                                            RadiusY="5"
                                            Fill="#18FFFFFF"
                                            Opacity="0" />
-                                <Rectangle RadiusX="5"
-                                           RadiusY="5"
-                                           Stroke="{TemplateBinding BorderBrush}"
-                                           StrokeThickness="1.15"
-                                           Margin="0.5"
-                                           Fill="Transparent"
-                                           IsHitTestVisible="False" />
                                 <ContentPresenter HorizontalAlignment="Center"
                                                   VerticalAlignment="Center" />
                             </Grid>
