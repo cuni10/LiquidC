@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
     private bool _liquidGlassInitialized;
     private bool _startupRevealStarted;
     private bool _isWindowUncloaked;
+    private bool _isLoggingIn;
     private readonly TaskCompletionSource _windowUncloakedTcs = new();
     private readonly TaskCompletionSource _startupAppearanceReadyTcs = new();
     private readonly TaskCompletionSource _splashIconReadyTcs = new();
@@ -152,6 +153,7 @@ public sealed partial class MainWindow : Window
                 splashBmp.ImageOpened += (_, _) => _splashIconReadyTcs.TrySetResult();
                 splashBmp.ImageFailed += (_, _) => _splashIconReadyTcs.TrySetResult();
                 StartupIconImage.Source = splashBmp;
+                LoginLogoImage.Source = splashBmp;
             }
             else
             {
@@ -200,6 +202,8 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
         LiquidGlassSurface.AttachModalScrollEdge(ModalTopEdgeBlurHost, fromTop: true);
         LiquidGlassSurface.AttachModalScrollEdge(ModalBottomEdgeBlurHost, fromTop: false);
+        LiquidGlassSurface.AttachModalGlass(LoginCardGlassHost, cornerRadius: 24.0f);
+        LiquidGlassSurface.AttachModalActionPillGlass(LoginConnectGlassHost, cornerRadius: 12.0f);
         LiquidGlassSurface.FlushDiagnosticLog();
 
         StartStartupPulseAnimation();
@@ -786,8 +790,39 @@ public sealed partial class MainWindow : Window
     }
 
     private async void OnLoginSubmitClick(object sender, RoutedEventArgs e)
+        => await SubmitLoginAsync();
+
+    private async void OnLoginInputPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        await ViewModel.LoginWithEmailPasswordAsync(LoginEmailBox.Text, LoginPasswordBox.Password);
+        if (e.Key != VirtualKey.Enter) return;
+
+        e.Handled = true;
+        if (ReferenceEquals(sender, LoginEmailBox) && string.IsNullOrEmpty(LoginPasswordBox.Password))
+        {
+            LoginPasswordBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
+        await SubmitLoginAsync();
+    }
+
+    private async Task SubmitLoginAsync()
+    {
+        if (_isLoggingIn) return;
+        _isLoggingIn = true;
+        LoginConnectBtn.IsEnabled = false;
+        LoginConnectBtn.Content = "Conectando...";
+
+        try
+        {
+            await ViewModel.LoginWithEmailPasswordAsync(LoginEmailBox.Text, LoginPasswordBox.Password);
+        }
+        finally
+        {
+            LoginConnectBtn.Content = "Conectar";
+            LoginConnectBtn.IsEnabled = true;
+            _isLoggingIn = false;
+        }
     }
 
     private async void OnLogoutClick(object sender, RoutedEventArgs e)
@@ -822,6 +857,12 @@ public sealed partial class MainWindow : Window
             or nameof(DashboardViewModel.InspectedActivityMarkdown))
         {
             RefreshInspectorMarkdown(resetScroll: e.PropertyName == nameof(DashboardViewModel.InspectedActivity));
+        }
+        else if (e.PropertyName == nameof(DashboardViewModel.LoginErrorText))
+        {
+            LoginErrorTextBlock.Visibility = string.IsNullOrWhiteSpace(ViewModel.LoginErrorText)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
         }
     }
 

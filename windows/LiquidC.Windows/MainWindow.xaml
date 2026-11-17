@@ -449,10 +449,10 @@
                 </Grid>
             </ScrollViewer>
 
-            <!-- Bordes Superior e Inferior Liquid Glass continuos (barra lateral + espacio de trabajo sin cortes) -->
+            <!-- Bordes Superior e Inferior Liquid Glass continuos en todo el ancho (rail + main + visor sin cortes) -->
             <Border x:Name="TopEdgeBlurHost"
                     Grid.Column="0"
-                    Grid.ColumnSpan="2"
+                    Grid.ColumnSpan="3"
                     VerticalAlignment="Top"
                     Height="122"
                     Margin="0"
@@ -461,7 +461,7 @@
 
             <Border x:Name="BottomEdgeBlurHost"
                     Grid.Column="0"
-                    Grid.ColumnSpan="2"
+                    Grid.ColumnSpan="3"
                     VerticalAlignment="Bottom"
                     Height="88"
                     Margin="0"
@@ -567,8 +567,8 @@
             <Grid x:Name="InspectorRootGrid"
                   Grid.Column="2"
                   Canvas.ZIndex="3"
-                  Width="346"
-                  Margin="0,38,16,20"
+                  Width="352"
+                  Margin="12,44,18,22"
                   Visibility="{x:Bind ViewModel.InspectorVisibility, Mode=OneWay}"
                   UseLayoutRounding="False">
                 <Grid x:Name="InspectorGlassHost"
@@ -584,20 +584,12 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   SizeChanged="OnInspectorScrollMetricsChanged">
                         <StackPanel x:Name="InspectorBodyContent"
-                                    Padding="18,64,16,22"
+                                    Padding="20,76,20,56"
                                     Spacing="12"
                                     SizeChanged="OnInspectorScrollMetricsChanged">
-                            <Grid>
-                                <Border CornerRadius="14"
-                                        Background="#381E2129"
-                                        BorderBrush="#1CFFFFFF"
-                                        BorderThickness="1"
-                                        IsHitTestVisible="False" />
-                                <ContentControl x:Name="InspectorMarkdownHost"
-                                                Margin="14"
-                                                HorizontalAlignment="Stretch"
-                                                HorizontalContentAlignment="Stretch" />
-                            </Grid>
+                            <ContentControl x:Name="InspectorMarkdownHost"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Stretch" />
 
                             <ItemsControl ItemsSource="{x:Bind ViewModel.InspectedActivityAttachments, Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>
@@ -613,12 +605,12 @@
 
                     <Border x:Name="InspectorTopEdgeBlurHost"
                             VerticalAlignment="Top"
-                            Height="82"
+                            Height="116"
                             IsHitTestVisible="False" />
 
                     <Border x:Name="InspectorBottomEdgeBlurHost"
                             VerticalAlignment="Bottom"
-                            Height="52"
+                            Height="92"
                             IsHitTestVisible="False" />
                 </Grid>
 
@@ -843,83 +835,137 @@
             </Grid>
         </Grid>
 
-        <!-- CAPA 2: LOGIN OBLIGATORIO AL INICIAR SI NO HAY SESIÓN -->
+        <!-- CAPA 2: LOGIN LIQUID GLASS AL INICIAR SI NO HAY SESIÓN -->
         <Grid x:Name="LoginRootGrid"
               Visibility="{x:Bind ViewModel.LoginOverlayVisibility, Mode=OneWay}"
-              Background="#E60D0E12">
-            <Grid Width="340"
+              Background="#5207080B">
+            <Grid Width="360"
                   VerticalAlignment="Center"
-                  HorizontalAlignment="Center">
-                <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
-                <Border BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="24"
-                        Background="Transparent"
+                  HorizontalAlignment="Center"
+                  UseLayoutRounding="False">
+                <!-- Lente Liquid Glass vivo detrás de la tarjeta de acceso -->
+                <Grid x:Name="LoginCardGlassHost"
+                      IsHitTestVisible="False" />
+
+                <Border CornerRadius="24"
+                        Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
                         IsHitTestVisible="False" />
-                <StackPanel Margin="26" Spacing="16">
-                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
-                        <Ellipse Width="10" Height="10" Fill="{StaticResource NeonLimeBrush}" VerticalAlignment="Center" />
-                        <TextBlock Text="LiquidC" FontSize="20" FontWeight="Bold" Foreground="{StaticResource OnSurfaceBrush}" />
+
+                <StackPanel Margin="26,28,26,26" Spacing="16">
+                    <!-- Logo oficial redondeado de la aplicación -->
+                    <Grid Width="64"
+                          Height="64"
+                          HorizontalAlignment="Center"
+                          UseLayoutRounding="False">
+                        <Ellipse Width="108"
+                                 Height="108"
+                                 Margin="-22"
+                                 IsHitTestVisible="False">
+                            <Ellipse.Fill>
+                                <RadialGradientBrush Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                                    <GradientStop Color="#20B8F500" Offset="0.0" />
+                                    <GradientStop Color="#0AB8F500" Offset="0.55" />
+                                    <GradientStop Color="#00B8F500" Offset="1.0" />
+                                </RadialGradientBrush>
+                            </Ellipse.Fill>
+                        </Ellipse>
+                        <Image x:Name="LoginLogoImage"
+                               Width="64"
+                               Height="64"
+                               Stretch="Uniform"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                    </Grid>
+
+                    <StackPanel Spacing="10">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Path Grid.Column="0"
+                                  Width="16"
+                                  Height="16"
+                                  VerticalAlignment="Center"
+                                  Data="{x:Bind vm:SolarSystemIcons.Mail16}"
+                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  UseLayoutRounding="True" />
+                            <TextBox x:Name="LoginEmailBox"
+                                     Grid.Column="1"
+                                     PlaceholderText="Email"
+                                     Text="cuticraft@gmail.com"
+                                     CornerRadius="12"
+                                     Background="#580D0E12"
+                                     BorderBrush="#24FFFFFF"
+                                     BorderThickness="1"
+                                     Foreground="{StaticResource OnSurfaceBrush}"
+                                     PlaceholderForeground="#FF787E8C"
+                                     Padding="12,9"
+                                     PreviewKeyDown="OnLoginInputPreviewKeyDown" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Path Grid.Column="0"
+                                  Width="16"
+                                  Height="16"
+                                  VerticalAlignment="Center"
+                                  Data="{x:Bind vm:SolarSystemIcons.Lock16}"
+                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  UseLayoutRounding="True" />
+                            <PasswordBox x:Name="LoginPasswordBox"
+                                         Grid.Column="1"
+                                         PlaceholderText="Contraseña"
+                                         CornerRadius="12"
+                                         Background="#580D0E12"
+                                         BorderBrush="#24FFFFFF"
+                                         BorderThickness="1"
+                                         Foreground="{StaticResource OnSurfaceBrush}"
+                                         Padding="12,9"
+                                         PreviewKeyDown="OnLoginInputPreviewKeyDown" />
+                        </Grid>
                     </StackPanel>
 
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Path Grid.Column="0"
-                              Width="16"
-                              Height="16"
-                              VerticalAlignment="Center"
-                              Data="{x:Bind vm:SolarSystemIcons.Mail16}"
-                              Stroke="{StaticResource OnSurfaceVariantBrush}"
-                              StrokeThickness="1.6"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              UseLayoutRounding="True" />
-                        <TextBox x:Name="LoginEmailBox"
-                                 Grid.Column="1"
-                                 PlaceholderText="Email"
-                                 Text="cuticraft@gmail.com" />
-                    </Grid>
-
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Path Grid.Column="0"
-                              Width="16"
-                              Height="16"
-                              VerticalAlignment="Center"
-                              Data="{x:Bind vm:SolarSystemIcons.Lock16}"
-                              Stroke="{StaticResource OnSurfaceVariantBrush}"
-                              StrokeThickness="1.6"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              UseLayoutRounding="True" />
-                        <PasswordBox x:Name="LoginPasswordBox"
-                                     Grid.Column="1"
-                                     PlaceholderText="Contraseña" />
-                    </Grid>
-
-                    <TextBlock Text="{x:Bind ViewModel.LoginErrorText, Mode=OneWay}"
+                    <TextBlock x:Name="LoginErrorTextBlock"
+                               Text="{x:Bind ViewModel.LoginErrorText, Mode=OneWay}"
+                               Visibility="Collapsed"
                                FontSize="12"
-                               Foreground="#FFEF4444"
+                               Foreground="#FFF87171"
                                TextWrapping="Wrap"
                                HorizontalAlignment="Center" />
 
-                    <Button Content="Conectar"
-                            HorizontalAlignment="Stretch"
-                            Click="OnLoginSubmitClick"
-                            CornerRadius="12"
-                            Padding="0,11"
-                            FontSize="13"
-                            FontWeight="Bold"
-                            Background="{StaticResource NeonLimeBrush}"
-                            Foreground="#FF0D0E12"
-                            BorderThickness="0" />
+                    <Grid HorizontalAlignment="Stretch" UseLayoutRounding="False">
+                        <Grid x:Name="LoginConnectGlassHost"
+                              IsHitTestVisible="False" />
+                        <Button x:Name="LoginConnectBtn"
+                                Content="Conectar"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center"
+                                Style="{StaticResource LiquidGlassPillButtonStyle}"
+                                Background="{StaticResource LiquidGlassPrimaryFillGradientBrush}"
+                                BorderBrush="{StaticResource LiquidGlassPrimarySpecularRimBrush}"
+                                Foreground="{StaticResource NeonLimeBrush}"
+                                Padding="0,11"
+                                FontSize="13"
+                                Click="OnLoginSubmitClick" />
+                    </Grid>
                 </StackPanel>
+
+                <!-- Borde especular continuo Liquid Glass -->
+                <Border CornerRadius="24"
+                        BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                        BorderThickness="1"
+                        Background="Transparent"
+                        IsHitTestVisible="False" />
             </Grid>
         </Grid>
 
