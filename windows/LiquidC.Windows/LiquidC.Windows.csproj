@@ -37,5 +37,8 @@
     <Content Include="..\..\assets\icons\app.ico" Link="Assets\app.ico" Condition="Exists('..\..\assets\icons\app.ico')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="..\..\assets\icons\app_logo_windows.png" Link="Assets\app_logo_windows.png" Condition="Exists('..\..\assets\icons\app_logo_windows.png')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 </Project>

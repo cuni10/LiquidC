@@ -194,19 +194,43 @@ public static class LiquidGlassSurface
             brightnessLift: 0.016f);
 
     /// <summary>
-    /// Adjunta superficie Liquid Glass luminosa para el indicador de carga inicial de sesión.
+    /// Adjunta superficie Liquid Glass en toda la ventana para la pantalla de carga inicial.
     /// </summary>
-    public static void AttachStartupLoadingGlass(FrameworkElement host, float cornerRadius)
-        => AttachRoundedGlassCore(
-            host,
-            cornerRadius,
-            effectName: "StartupLiquidGlass",
-            diagName: "StartupGlass",
-            blurAmount: 18.0f,
-            saturationBoost: 1.65f,
-            tintAlpha: 72,
-            contrastGain: 1.04f,
-            brightnessLift: 0.014f);
+    public static void AttachStartupLoadingGlass(FrameworkElement host)
+    {
+        try
+        {
+            Compositor compositor = ElementCompositionPreview.GetElementVisual(host).Compositor;
+            ContainerVisual container = compositor.CreateContainerVisual();
+            container.RelativeSizeAdjustment = Vector2.One;
+
+            CompositionEffectBrush coreBrush = CreateVibrantGlassBrush(
+                compositor,
+                effectName: "StartupLiquidGlass",
+                blurAmount: 26.0f,
+                saturationBoost: 1.55f,
+                contrastGain: 1.03f,
+                brightnessLift: 0.012f);
+
+            SpriteVisual coreSprite = compositor.CreateSpriteVisual();
+            coreSprite.RelativeSizeAdjustment = Vector2.One;
+            coreSprite.Brush = coreBrush;
+            container.Children.InsertAtTop(coreSprite);
+
+            SpriteVisual tintSprite = compositor.CreateSpriteVisual();
+            tintSprite.RelativeSizeAdjustment = Vector2.One;
+            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(72, 13, 14, 18));
+            container.Children.InsertAtTop(tintSprite);
+
+            ElementCompositionPreview.SetElementChildVisual(host, container);
+            RecordDiag("StartupGlass: OK");
+        }
+        catch (Exception ex)
+        {
+            RecordError("StartupGlass", ex);
+            AttachSimpleFallbackBlur(host, 20.0f);
+        }
+    }
 
     /// <summary>
     /// Adjunta superficie Liquid Glass amplia para ventanas modales (Ajustes y Archivadas)

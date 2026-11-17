@@ -113,6 +113,17 @@ public sealed partial class MainWindow : Window
             {
                 SendMessageW(hWnd, WM_SETICON, (IntPtr)1, _hBigIcon);
             }
+
+            string splashLogoPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app_logo_windows.png");
+            if (File.Exists(splashLogoPath))
+            {
+                StartupIconImage.Source = new BitmapImage
+                {
+                    DecodePixelType = DecodePixelType.Logical,
+                    DecodePixelWidth = 176,
+                    UriSource = new Uri(splashLogoPath)
+                };
+            }
         }
         catch
         {
@@ -143,7 +154,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachLeftRailGlass(LeftRailGlassHost, cornerRadius: 16.0f);
-        LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost, cornerRadius: 20.0f);
+        LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
@@ -161,27 +172,27 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            Visual dotVisual = ElementCompositionPreview.GetElementVisual(StartupPulseDot);
-            Compositor compositor = dotVisual.Compositor;
-            dotVisual.CenterPoint = new Vector3(4.0f, 4.0f, 0.0f);
+            Visual iconVisual = ElementCompositionPreview.GetElementVisual(StartupIconHost);
+            Compositor compositor = iconVisual.Compositor;
+            iconVisual.CenterPoint = new Vector3(42.0f, 42.0f, 0.0f);
 
             var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.45f, 0.05f), new Vector2(0.55f, 0.95f));
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.InsertKeyFrame(0.0f, 0.38f, ease);
+            opacityAnim.InsertKeyFrame(0.0f, 0.82f, ease);
             opacityAnim.InsertKeyFrame(0.5f, 1.00f, ease);
-            opacityAnim.InsertKeyFrame(1.0f, 0.38f, ease);
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(950);
+            opacityAnim.InsertKeyFrame(1.0f, 0.82f, ease);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(1250);
             opacityAnim.IterationBehavior = AnimationIterationBehavior.Forever;
 
             var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
-            scaleAnim.InsertKeyFrame(0.0f, new Vector3(0.85f, 0.85f, 1.0f), ease);
-            scaleAnim.InsertKeyFrame(0.5f, new Vector3(1.18f, 1.18f, 1.0f), ease);
-            scaleAnim.InsertKeyFrame(1.0f, new Vector3(0.85f, 0.85f, 1.0f), ease);
-            scaleAnim.Duration = TimeSpan.FromMilliseconds(950);
+            scaleAnim.InsertKeyFrame(0.0f, new Vector3(0.95f, 0.95f, 1.0f), ease);
+            scaleAnim.InsertKeyFrame(0.5f, new Vector3(1.04f, 1.04f, 1.0f), ease);
+            scaleAnim.InsertKeyFrame(1.0f, new Vector3(0.95f, 0.95f, 1.0f), ease);
+            scaleAnim.Duration = TimeSpan.FromMilliseconds(1250);
             scaleAnim.IterationBehavior = AnimationIterationBehavior.Forever;
 
-            dotVisual.StartAnimation("Opacity", opacityAnim);
-            dotVisual.StartAnimation("Scale", scaleAnim);
+            iconVisual.StartAnimation("Opacity", opacityAnim);
+            iconVisual.StartAnimation("Scale", scaleAnim);
         }
         catch
         {
@@ -192,9 +203,9 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            Visual dotVisual = ElementCompositionPreview.GetElementVisual(StartupPulseDot);
-            dotVisual.StopAnimation("Opacity");
-            dotVisual.StopAnimation("Scale");
+            Visual iconVisual = ElementCompositionPreview.GetElementVisual(StartupIconHost);
+            iconVisual.StopAnimation("Opacity");
+            iconVisual.StopAnimation("Scale");
         }
         catch
         {

@@ -866,39 +866,41 @@
             </Grid>
         </Grid>
 
-        <!-- CAPA 2C: CARGA INICIAL LIQUID GLASS MIENTRAS RESTAURA SESIÓN -->
+        <!-- CAPA 2C: CARGA INICIAL TODO LIQUID GLASS CON ÍCONO CENTRAL -->
         <Grid x:Name="StartupLoadingOverlay"
               Visibility="{x:Bind ViewModel.StartupOverlayVisibility, Mode=OneWay}"
-              Background="#5C07080B">
-            <Grid HorizontalAlignment="Center"
+              Background="Transparent">
+            <Grid x:Name="StartupGlassHost"
+                  IsHitTestVisible="False" />
+            <Border Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                    Opacity="0.55"
+                    IsHitTestVisible="False" />
+
+            <Grid x:Name="StartupIconHost"
+                  Width="84"
+                  Height="84"
+                  HorizontalAlignment="Center"
                   VerticalAlignment="Center"
                   UseLayoutRounding="False">
-                <Grid x:Name="StartupGlassHost"
-                      IsHitTestVisible="False" />
-                <Border CornerRadius="20"
-                        Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
-                        BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
-                        BorderThickness="1"
-                        IsHitTestVisible="False" />
-                <StackPanel Orientation="Horizontal"
-                            Spacing="12"
-                            Margin="24,16">
-                    <ProgressRing Width="18"
-                                  Height="18"
-                                  Foreground="{StaticResource NeonLimeBrush}"
-                                  IsActive="{x:Bind ViewModel.IsInitializing, Mode=OneWay}" />
-                    <TextBlock Text="LiquidC"
-                               FontSize="16"
-                               FontWeight="Bold"
-                               Foreground="{StaticResource OnSurfaceBrush}"
-                               VerticalAlignment="Center" />
-                    <Ellipse x:Name="StartupPulseDot"
-                             Width="8"
-                             Height="8"
-                             Fill="{StaticResource NeonLimeBrush}"
-                             VerticalAlignment="Center"
-                             UseLayoutRounding="False" />
-                </StackPanel>
+                <Ellipse Width="136"
+                         Height="136"
+                         Margin="-26"
+                         IsHitTestVisible="False">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                            <GradientStop Color="#22B8F500" Offset="0.0" />
+                            <GradientStop Color="#0CB8F500" Offset="0.55" />
+                            <GradientStop Color="#00B8F500" Offset="1.0" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+
+                <Image x:Name="StartupIconImage"
+                       Width="84"
+                       Height="84"
+                       Stretch="Uniform"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
             </Grid>
         </Grid>
 
