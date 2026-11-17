@@ -627,6 +627,17 @@ public sealed class DashboardViewModel : ObservableObject
 
     public void SetWindowActive(bool isActive) => _firestoreWatcher.SetWindowActive(isActive);
 
+    public async Task PreloadDeviceSettingsAsync()
+    {
+        try
+        {
+            _deviceSettings = await _cacheStore.LoadDeviceSettingsAsync();
+        }
+        catch
+        {
+        }
+    }
+
     public async Task InitializeAsync()
     {
         try

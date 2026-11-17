@@ -267,7 +267,7 @@
                           UseLayoutRounding="False">
                         <Grid x:Name="LeftRailGlassHost"
                               IsHitTestVisible="False" />
-                        <Border CornerRadius="16"
+                        <Border CornerRadius="26"
                                 Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
                                 BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
                                 BorderThickness="1"
@@ -902,7 +902,7 @@
                 </Ellipse.Fill>
             </Ellipse>
 
-            <!-- Borde inferior especular visible al deslizar hacia arriba estilo desbloqueo -->
+            <!-- Borde inferior especular visible al deslizar hacia arriba -->
             <Border VerticalAlignment="Bottom"
                     Height="2"
                     IsHitTestVisible="False">
@@ -916,16 +916,6 @@
                     </LinearGradientBrush>
                 </Border.Background>
             </Border>
-
-            <!-- Sutil tirador inferior tipo barra de desbloqueo -->
-            <Border VerticalAlignment="Bottom"
-                    HorizontalAlignment="Center"
-                    Margin="0,0,0,18"
-                    Width="120"
-                    Height="4"
-                    CornerRadius="2"
-                    Background="#5CFFFFFF"
-                    IsHitTestVisible="False" />
 
             <Grid x:Name="StartupIconHost"
                   Width="84"

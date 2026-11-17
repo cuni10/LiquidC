@@ -51,6 +51,7 @@ public sealed partial class MainWindow : Window
     private bool _startupRevealStarted;
     private bool _isWindowUncloaked;
     private readonly TaskCompletionSource _windowUncloakedTcs = new();
+    private readonly TaskCompletionSource _startupAppearanceReadyTcs = new();
     private readonly TaskCompletionSource _splashIconReadyTcs = new();
     private readonly TaskCompletionSource _wallpaperReadyTcs = new();
     private string? _loadedWallpaperPath;
@@ -73,21 +74,8 @@ public sealed partial class MainWindow : Window
         ActivityMatrix.CellTapped += OnActivityMatrixCellTappedAsync;
         RootGrid.Loaded += (_, _) => ConfigureLiquidGlassEffects();
 
-        PrepareStartupUnderlayOpacity();
         ConfigureWindowAndBackdrop();
         _ = InitializeViewModelAndWallpaperAsync();
-    }
-
-    private void PrepareStartupUnderlayOpacity()
-    {
-        try
-        {
-            ElementCompositionPreview.GetElementVisual(WorkspaceRootGrid).Opacity = 0.0f;
-            ElementCompositionPreview.GetElementVisual(LoginRootGrid).Opacity = 0.0f;
-        }
-        catch
-        {
-        }
     }
 
     private void ConfigureWindowAndBackdrop()
@@ -196,7 +184,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachProgressiveScrollEdge(BottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
-        LiquidGlassSurface.AttachLeftRailGlass(LeftRailGlassHost, cornerRadius: 16.0f);
+        LiquidGlassSurface.AttachLeftRailGlass(LeftRailGlassHost, cornerRadius: 26.0f);
         LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
@@ -248,14 +236,14 @@ public sealed partial class MainWindow : Window
             LiquidGlassSurface.RecordDiag($"Loaded(t={_startupSw.ElapsedMilliseconds}ms)");
             RootGrid.UpdateLayout();
 
-            // Espera decodificación del ícono + fondo antes de mostrar la ventana.
+            // Espera ajustes locales de fondo + decodificación de ícono y wallpaper antes de desocultar.
             await Task.WhenAny(
-                Task.WhenAll(_splashIconReadyTcs.Task, _wallpaperReadyTcs.Task),
+                Task.WhenAll(_startupAppearanceReadyTcs.Task, _splashIconReadyTcs.Task, _wallpaperReadyTcs.Task),
                 Task.Delay(450));
 
-            // Espera 3 cuadros del compositor XAML para evitar cuadro sólido sin textura/desenfoque.
-            await WaitForRenderFramesAsync(3, timeoutMs: 400);
-            await Task.Delay(50);
+            // Espera 3 cuadros del compositor XAML para garantizar contenido + Liquid Glass renderizados.
+            await WaitForRenderFramesAsync(3, timeoutMs: 350);
+            await Task.Delay(40);
         }
         catch
         {
@@ -626,7 +614,16 @@ public sealed partial class MainWindow : Window
 
     private async Task InitializeViewModelAndWallpaperAsync()
     {
-        ApplyLocalWallpaper();
+        try
+        {
+            await ViewModel.PreloadDeviceSettingsAsync();
+            ApplyLocalWallpaper();
+        }
+        finally
+        {
+            _startupAppearanceReadyTcs.TrySetResult();
+        }
+
         await ViewModel.InitializeAsync();
         ApplyLocalWallpaper();
 
@@ -643,31 +640,16 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            await Task.WhenAny(_windowUncloakedTcs.Task, Task.Delay(1200));
+            await Task.WhenAny(_windowUncloakedTcs.Task, Task.Delay(1350));
 
-            // Pausa inicial breve con el vidrio esmerilado y el logo visibles claramente tras abrir la ventana.
-            await Task.Delay(340);
+            // Breve pausa visible con el vidrio estable antes del deslizamiento suave.
+            await Task.Delay(320);
 
-            FrameworkElement targetRoot = ViewModel.IsLoggedIn ? WorkspaceRootGrid : LoginRootGrid;
-            targetRoot.UpdateLayout();
-
-            Visual targetVisual = ElementCompositionPreview.GetElementVisual(targetRoot);
-            Compositor compositor = targetVisual.Compositor;
-            var underlayEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.33f, 0.0f), new Vector2(0.20f, 1.0f));
+            Compositor compositor = ElementCompositionPreview.GetElementVisual(StartupLoadingOverlay).Compositor;
+            var iconFadeEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.33f, 0.0f), new Vector2(0.20f, 1.0f));
             var unlockSlideEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.28f, 0.08f), new Vector2(0.22f, 1.0f));
 
             long revealStartMs = _startupSw.ElapsedMilliseconds;
-
-            // Fase 1: el contenido aparece gradualmente por debajo del desenfoque Liquid Glass.
-            var underlayAnim = compositor.CreateScalarKeyFrameAnimation();
-            underlayAnim.InsertKeyFrame(0.0f, 0.0f);
-            underlayAnim.InsertKeyFrame(1.0f, 1.0f, underlayEase);
-            underlayAnim.Duration = TimeSpan.FromMilliseconds(520);
-            targetVisual.StartAnimation("Opacity", underlayAnim);
-
-            await Task.Delay(440);
-
-            // Fase 2: la cortina Liquid Glass se desliza lenta y suavemente hacia arriba estilo desbloqueo iOS.
             StopStartupPulseAnimation();
 
             var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
@@ -677,13 +659,13 @@ public sealed partial class MainWindow : Window
             Visual iconVisual = ElementCompositionPreview.GetElementVisual(StartupIconHost);
             iconVisual.CenterPoint = new Vector3(42.0f, 42.0f, 0.0f);
             var iconOpacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            iconOpacityAnim.InsertKeyFrame(1.0f, 0.0f, underlayEase);
-            iconOpacityAnim.Duration = TimeSpan.FromMilliseconds(520);
+            iconOpacityAnim.InsertKeyFrame(1.0f, 0.0f, iconFadeEase);
+            iconOpacityAnim.Duration = TimeSpan.FromMilliseconds(500);
             iconVisual.StartAnimation("Opacity", iconOpacityAnim);
 
             var iconScaleAnim = compositor.CreateVector3KeyFrameAnimation();
-            iconScaleAnim.InsertKeyFrame(1.0f, new Vector3(0.92f, 0.92f, 1.0f), underlayEase);
-            iconScaleAnim.Duration = TimeSpan.FromMilliseconds(520);
+            iconScaleAnim.InsertKeyFrame(1.0f, new Vector3(0.92f, 0.92f, 1.0f), iconFadeEase);
+            iconScaleAnim.Duration = TimeSpan.FromMilliseconds(500);
             iconVisual.StartAnimation("Scale", iconScaleAnim);
 
             Visual overlayVisual = ElementCompositionPreview.GetElementVisual(StartupLoadingOverlay);
