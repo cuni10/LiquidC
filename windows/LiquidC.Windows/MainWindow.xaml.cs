@@ -144,7 +144,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
-        LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle");
+        LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
         LiquidGlassSurface.AttachModalScrollEdge(ModalTopEdgeBlurHost, fromTop: true);
         LiquidGlassSurface.AttachModalScrollEdge(ModalBottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.FlushDiagnosticLog();
@@ -1129,7 +1129,7 @@ public sealed partial class MainWindow : Window
     {
         var wrapper = new Grid { UseLayoutRounding = false };
         var glassHost = new Grid { IsHitTestVisible = false };
-        LiquidGlassSurface.AttachCapsuleGlass(glassHost, cornerRadius: 12.0f, diagName: null);
+        LiquidGlassSurface.AttachModalActionPillGlass(glassHost, cornerRadius: 12.0f);
 
         var btn = new Button
         {

@@ -40,7 +40,8 @@ public static class LiquidGlassSurface
             b: 18);
 
     /// <summary>
-    /// Adjunta desenfoque suave extendido superior e inferior para el ScrollViewer de los modales Ajustes y Archivadas.
+    /// Adjunta desenfoque suave extendido superior e inferior para el ScrollViewer de los modales Ajustes y Archivadas,
+    /// con meseta completa tras título y botones para evitar texto nítido cruzado.
     /// </summary>
     public static void AttachModalScrollEdge(FrameworkElement host, bool fromTop)
         => AttachScrollEdgeCore(
@@ -49,11 +50,12 @@ public static class LiquidGlassSurface
             effectName: fromTop ? "ModalTopEdgeGlass" : "ModalBottomEdgeGlass",
             diagName: fromTop ? "ModalTopEdge" : "ModalBottomEdge",
             blurAmount: 18.0f,
-            saturationBoost: 1.32f,
-            tintAlpha: 46,
+            saturationBoost: 1.35f,
+            tintAlpha: 145,
             r: 16,
             g: 18,
-            b: 24);
+            b: 24,
+            plateauFraction: 0.45f);
 
     /// <summary>
     /// Recorta cualquier contenedor XAML a las esquinas redondeadas indicadas usando Composition GPU.
@@ -86,7 +88,8 @@ public static class LiquidGlassSurface
         byte tintAlpha,
         byte r,
         byte g,
-        byte b)
+        byte b,
+        float plateauFraction = 0.0f)
     {
         try
         {
@@ -109,7 +112,8 @@ public static class LiquidGlassSurface
                 maxAlpha: 255,
                 r: 0,
                 g: 0,
-                b: 0);
+                b: 0,
+                plateauFraction: plateauFraction);
 
             SpriteVisual blurSprite = compositor.CreateSpriteVisual();
             blurSprite.RelativeSizeAdjustment = Vector2.One;
@@ -123,7 +127,8 @@ public static class LiquidGlassSurface
                 maxAlpha: tintAlpha,
                 r: r,
                 g: g,
-                b: b);
+                b: b,
+                plateauFraction: plateauFraction);
 
             SpriteVisual tintSprite = compositor.CreateSpriteVisual();
             tintSprite.RelativeSizeAdjustment = Vector2.One;
@@ -155,6 +160,22 @@ public static class LiquidGlassSurface
             tintAlpha: 44);
 
     /// <summary>
+    /// Adjunta lente Liquid Glass traslúcido de alta claridad para botones flotantes sobre bordes oscuros
+    /// (Cancelar / Guardar / Cerrar), dejando pasar luz y formas del contenido al hacer scroll.
+    /// </summary>
+    public static void AttachModalActionPillGlass(FrameworkElement host, float cornerRadius)
+        => AttachRoundedGlassCore(
+            host,
+            cornerRadius,
+            effectName: "ModalPillGlass",
+            diagName: null,
+            blurAmount: 5.5f,
+            saturationBoost: 1.85f,
+            tintAlpha: 8,
+            contrastGain: 1.06f,
+            brightnessLift: 0.028f);
+
+    /// <summary>
     /// Adjunta superficie Liquid Glass amplia para ventanas modales (Ajustes y Archivadas)
     /// con desenfoque profundo y velo ahumado que mantiene legibilidad sin romper la estética.
     /// </summary>
@@ -175,7 +196,9 @@ public static class LiquidGlassSurface
         string? diagName,
         float blurAmount,
         float saturationBoost,
-        byte tintAlpha)
+        byte tintAlpha,
+        float contrastGain = 1.00f,
+        float brightnessLift = 0.0f)
     {
         try
         {
@@ -192,8 +215,8 @@ public static class LiquidGlassSurface
                 effectName: effectName,
                 blurAmount: blurAmount,
                 saturationBoost: saturationBoost,
-                contrastGain: 1.00f,
-                brightnessLift: 0.0f);
+                contrastGain: contrastGain,
+                brightnessLift: brightnessLift);
 
             SpriteVisual coreSprite = compositor.CreateSpriteVisual();
             coreSprite.RelativeSizeAdjustment = Vector2.One;
@@ -243,7 +266,11 @@ public static class LiquidGlassSurface
     /// <summary>
     /// Adjunta lente Liquid Glass circular compacto con sutil borde óptico Fresnel interno.
     /// </summary>
-    public static void AttachCircleNeonGlass(FrameworkElement host, string? diagName = "TopPlusCircle")
+    public static void AttachCircleNeonGlass(
+        FrameworkElement host,
+        string? diagName = "TopPlusCircle",
+        float coreBlur = 12.0f,
+        float coreLift = 0.005f)
     {
         try
         {
@@ -257,10 +284,10 @@ public static class LiquidGlassSurface
             CompositionEffectBrush coreBrush = CreateVibrantGlassBrush(
                 compositor,
                 effectName: "CircleCore",
-                blurAmount: 12.0f,
-                saturationBoost: 1.65f,
-                contrastGain: 1.02f,
-                brightnessLift: 0.005f);
+                blurAmount: coreBlur,
+                saturationBoost: 1.75f,
+                contrastGain: 1.04f,
+                brightnessLift: coreLift);
 
             SpriteVisual coreSprite = compositor.CreateSpriteVisual();
             coreSprite.RelativeSizeAdjustment = Vector2.One;
@@ -331,20 +358,29 @@ public static class LiquidGlassSurface
         byte maxAlpha,
         byte r,
         byte g,
-        byte b)
+        byte b,
+        float plateauFraction = 0.0f)
     {
         CompositionLinearGradientBrush gradient = compositor.CreateLinearGradientBrush();
         gradient.MappingMode = CompositionMappingMode.Relative;
         gradient.StartPoint = new Vector2(0f, 0f);
         gradient.EndPoint = new Vector2(0f, 1f);
 
+        float plateau = Math.Clamp(plateauFraction, 0.0f, 0.85f);
         for (int i = 0; i <= SmoothGradientSteps; i++)
         {
             float t = (float)i / SmoothGradientSteps;
-            // Coseno suavizado (derivada cero en 0 y 1) para eliminar bandas de Mach.
-            double w = fromTop
-                ? 0.5 * (1.0 + Math.Cos(Math.PI * t))
-                : 0.5 * (1.0 - Math.Cos(Math.PI * t));
+            float dist = fromTop ? t : (1.0f - t);
+            double w;
+            if (dist <= plateau)
+            {
+                w = 1.0;
+            }
+            else
+            {
+                double u = (dist - plateau) / (1.0 - plateau);
+                w = 0.5 * (1.0 + Math.Cos(Math.PI * u));
+            }
             byte a = (byte)Math.Clamp(Math.Round(maxAlpha * w), 0, 255);
             gradient.ColorStops.Add(
                 compositor.CreateColorGradientStop(t, global::Windows.UI.Color.FromArgb(a, r, g, b)));

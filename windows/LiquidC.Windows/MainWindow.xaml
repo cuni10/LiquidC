@@ -695,13 +695,13 @@
 
                     <Border x:Name="ModalTopEdgeBlurHost"
                             VerticalAlignment="Top"
-                            Height="98"
+                            Height="116"
                             Margin="0"
                             IsHitTestVisible="False" />
 
                     <Border x:Name="ModalBottomEdgeBlurHost"
                             VerticalAlignment="Bottom"
-                            Height="92"
+                            Height="108"
                             Margin="0"
                             IsHitTestVisible="False" />
                 </Grid>
