@@ -207,10 +207,10 @@ public static class LiquidGlassSurface
             CompositionEffectBrush coreBrush = CreateVibrantGlassBrush(
                 compositor,
                 effectName: "StartupLiquidGlass",
-                blurAmount: 24.0f,
-                saturationBoost: 1.55f,
-                contrastGain: 1.03f,
-                brightnessLift: 0.012f);
+                blurAmount: 22.0f,
+                saturationBoost: 1.65f,
+                contrastGain: 1.04f,
+                brightnessLift: 0.015f);
 
             SpriteVisual coreSprite = compositor.CreateSpriteVisual();
             coreSprite.RelativeSizeAdjustment = Vector2.One;
@@ -219,7 +219,7 @@ public static class LiquidGlassSurface
 
             SpriteVisual tintSprite = compositor.CreateSpriteVisual();
             tintSprite.RelativeSizeAdjustment = Vector2.One;
-            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(74, 13, 14, 18));
+            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(22, 13, 14, 18));
             container.Children.InsertAtTop(tintSprite);
 
             ElementCompositionPreview.SetElementChildVisual(host, container);

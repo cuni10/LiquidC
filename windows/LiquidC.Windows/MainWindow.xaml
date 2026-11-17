@@ -875,20 +875,43 @@
             <Grid x:Name="StartupGlassHost"
                   IsHitTestVisible="False" />
             <Border x:Name="StartupSheenBorder"
-                    Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
-                    Opacity="0.55"
-                    IsHitTestVisible="False" />
+                    IsHitTestVisible="False">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0.1,0.0" EndPoint="0.9,1.0">
+                        <GradientStop Color="#16FFFFFF" Offset="0.0" />
+                        <GradientStop Color="#05FFFFFF" Offset="0.42" />
+                        <GradientStop Color="#02FFFFFF" Offset="0.72" />
+                        <GradientStop Color="#12FFFFFF" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <!-- Luz atmosférica sutil detrás del vidrio para dar profundidad óptica desde el primer cuadro -->
+            <Ellipse Width="640"
+                     Height="640"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center"
+                     IsHitTestVisible="False">
+                <Ellipse.Fill>
+                    <RadialGradientBrush Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                        <GradientStop Color="#14B8F500" Offset="0.0" />
+                        <GradientStop Color="#0B4F6B28" Offset="0.38" />
+                        <GradientStop Color="#0634425E" Offset="0.72" />
+                        <GradientStop Color="#000D0E12" Offset="1.0" />
+                    </RadialGradientBrush>
+                </Ellipse.Fill>
+            </Ellipse>
 
             <!-- Borde inferior especular visible al deslizar hacia arriba estilo desbloqueo -->
             <Border VerticalAlignment="Bottom"
-                    Height="1.5"
+                    Height="2"
                     IsHitTestVisible="False">
                 <Border.Background>
                     <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
                         <GradientStop Color="#00FFFFFF" Offset="0.0" />
-                        <GradientStop Color="#38FFFFFF" Offset="0.25" />
-                        <GradientStop Color="#56FFFFFF" Offset="0.5" />
-                        <GradientStop Color="#38FFFFFF" Offset="0.75" />
+                        <GradientStop Color="#44FFFFFF" Offset="0.22" />
+                        <GradientStop Color="#72FFFFFF" Offset="0.5" />
+                        <GradientStop Color="#44FFFFFF" Offset="0.78" />
                         <GradientStop Color="#00FFFFFF" Offset="1.0" />
                     </LinearGradientBrush>
                 </Border.Background>
@@ -897,11 +920,11 @@
             <!-- Sutil tirador inferior tipo barra de desbloqueo -->
             <Border VerticalAlignment="Bottom"
                     HorizontalAlignment="Center"
-                    Margin="0,0,0,16"
-                    Width="112"
+                    Margin="0,0,0,18"
+                    Width="120"
                     Height="4"
                     CornerRadius="2"
-                    Background="#48FFFFFF"
+                    Background="#5CFFFFFF"
                     IsHitTestVisible="False" />
 
             <Grid x:Name="StartupIconHost"
