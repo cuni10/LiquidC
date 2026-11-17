@@ -23,8 +23,8 @@ public static class LiquidGlassSurface
     public static string? LastError { get; private set; }
 
     /// <summary>
-    /// Adjunta desenfoque Liquid Glass continuo y homogéneo con transición coseno suave (sin escalonado)
-    /// para bordes superior e inferior al hacer scroll.
+    /// Adjunta desenfoque Liquid Glass extendido con meseta tras la barra superior e inferior al hacer scroll,
+    /// replicando el acabado suave y uniforme de los menús modales.
     /// </summary>
     public static void AttachProgressiveScrollEdge(FrameworkElement host, bool fromTop)
         => AttachScrollEdgeCore(
@@ -32,12 +32,13 @@ public static class LiquidGlassSurface
             fromTop,
             effectName: fromTop ? "TopEdgeGlass" : "BottomEdgeGlass",
             diagName: fromTop ? "TopEdge" : "BottomEdge",
-            blurAmount: 20.0f,
-            saturationBoost: 1.50f,
-            tintAlpha: (byte)(fromTop ? 92 : 76),
+            blurAmount: 18.0f,
+            saturationBoost: 1.40f,
+            tintAlpha: (byte)(fromTop ? 132 : 118),
             r: 13,
             g: 14,
-            b: 18);
+            b: 18,
+            plateauFraction: fromTop ? 0.56f : 0.36f);
 
     /// <summary>
     /// Adjunta desenfoque suave extendido superior e inferior para el ScrollViewer de los modales Ajustes y Archivadas,
@@ -146,8 +147,8 @@ public static class LiquidGlassSurface
     }
 
     /// <summary>
-    /// Adjunta lente Liquid Glass plano y limpio para botones y cápsulas: desenfoque trasero
-    /// bien visible sin contraste exagerado de aclarado/oscurecido tipo burbuja.
+    /// Adjunta lente Liquid Glass plano y traslúcido para la cápsula superior, optimizado para
+    /// dejar pasar luz y color sobre la meseta desenfocada superior.
     /// </summary>
     public static void AttachCapsuleGlass(FrameworkElement host, float cornerRadius, string? diagName = "TopPillCapsule")
         => AttachRoundedGlassCore(
@@ -155,9 +156,11 @@ public static class LiquidGlassSurface
             cornerRadius,
             effectName: "CapsuleFlatGlass",
             diagName: diagName,
-            blurAmount: 10.0f,
-            saturationBoost: 1.35f,
-            tintAlpha: 44);
+            blurAmount: 5.5f,
+            saturationBoost: 1.80f,
+            tintAlpha: 10,
+            contrastGain: 1.06f,
+            brightnessLift: 0.024f);
 
     /// <summary>
     /// Adjunta lente Liquid Glass traslúcido de alta claridad para botones flotantes sobre bordes oscuros

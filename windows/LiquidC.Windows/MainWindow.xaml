@@ -388,7 +388,7 @@
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <Grid MaxWidth="1260" HorizontalAlignment="Stretch">
-                    <StackPanel Spacing="18" Padding="24,96,24,72">
+                    <StackPanel Spacing="18" Padding="24,108,24,78">
 
                         <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR -->
                         <Grid>
@@ -451,7 +451,7 @@
                     Grid.Column="0"
                     Grid.ColumnSpan="2"
                     VerticalAlignment="Top"
-                    Height="106"
+                    Height="122"
                     Margin="0"
                     IsHitTestVisible="False"
                     Canvas.ZIndex="1" />
@@ -460,7 +460,7 @@
                     Grid.Column="0"
                     Grid.ColumnSpan="2"
                     VerticalAlignment="Bottom"
-                    Height="76"
+                    Height="88"
                     Margin="0"
                     IsHitTestVisible="False"
                     Canvas.ZIndex="1" />
