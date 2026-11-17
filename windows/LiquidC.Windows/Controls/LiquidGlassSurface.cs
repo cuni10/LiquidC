@@ -193,10 +193,17 @@ public static class LiquidGlassSurface
             contrastGain: 1.04f,
             brightnessLift: 0.016f);
 
+    public sealed class StartupGlassHandle(CompositionEffectBrush blurBrush, Visual tintVisual)
+    {
+        public CompositionEffectBrush BlurBrush { get; } = blurBrush;
+        public Visual TintVisual { get; } = tintVisual;
+    }
+
     /// <summary>
-    /// Adjunta superficie Liquid Glass en toda la ventana para la pantalla de carga inicial.
+    /// Adjunta superficie Liquid Glass animable en toda la ventana para revelar progresivamente
+    /// el espacio de trabajo reduciendo BlurAmount (26 -> 0) y opacidad del tinte.
     /// </summary>
-    public static void AttachStartupLoadingGlass(FrameworkElement host)
+    public static StartupGlassHandle? AttachStartupLoadingGlass(FrameworkElement host)
     {
         try
         {
@@ -204,31 +211,41 @@ public static class LiquidGlassSurface
             ContainerVisual container = compositor.CreateContainerVisual();
             container.RelativeSizeAdjustment = Vector2.One;
 
-            CompositionEffectBrush coreBrush = CreateVibrantGlassBrush(
-                compositor,
-                effectName: "StartupLiquidGlass",
-                blurAmount: 26.0f,
-                saturationBoost: 1.55f,
-                contrastGain: 1.03f,
-                brightnessLift: 0.012f);
+            var blurEffect = new GaussianBlurEffect
+            {
+                Name = "StartupBlur",
+                BlurAmount = 26.0f,
+                BorderMode = EffectBorderMode.Soft,
+                Optimization = EffectOptimization.Balanced,
+                Source = new CompositionEffectSourceParameter("backdrop")
+            };
+
+            CompositionEffectFactory factory = compositor.CreateEffectFactory(
+                blurEffect,
+                ["StartupBlur.BlurAmount"]);
+
+            CompositionEffectBrush blurBrush = factory.CreateBrush();
+            blurBrush.SetSourceParameter("backdrop", compositor.CreateBackdropBrush());
 
             SpriteVisual coreSprite = compositor.CreateSpriteVisual();
             coreSprite.RelativeSizeAdjustment = Vector2.One;
-            coreSprite.Brush = coreBrush;
+            coreSprite.Brush = blurBrush;
             container.Children.InsertAtTop(coreSprite);
 
             SpriteVisual tintSprite = compositor.CreateSpriteVisual();
             tintSprite.RelativeSizeAdjustment = Vector2.One;
-            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(72, 13, 14, 18));
+            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(84, 13, 14, 18));
             container.Children.InsertAtTop(tintSprite);
 
             ElementCompositionPreview.SetElementChildVisual(host, container);
             RecordDiag("StartupGlass: OK");
+            return new StartupGlassHandle(blurBrush, tintSprite);
         }
         catch (Exception ex)
         {
             RecordError("StartupGlass", ex);
             AttachSimpleFallbackBlur(host, 20.0f);
+            return null;
         }
     }
 

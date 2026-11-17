@@ -39,6 +39,8 @@ public sealed partial class MainWindow : Window
     private IntPtr _hBigIcon;
     private SubclassProc? _subclassDelegate;
     private bool _liquidGlassInitialized;
+    private bool _startupRevealStarted;
+    private LiquidGlassSurface.StartupGlassHandle? _startupGlassHandle;
     private string? _loadedWallpaperPath;
     private TaskCompletionSource<bool>? _activeModalTcs;
 
@@ -59,8 +61,21 @@ public sealed partial class MainWindow : Window
         ActivityMatrix.CellTapped += OnActivityMatrixCellTappedAsync;
         RootGrid.Loaded += (_, _) => ConfigureLiquidGlassEffects();
 
+        PrepareStartupUnderlayOpacity();
         ConfigureWindowAndBackdrop();
         _ = InitializeViewModelAndWallpaperAsync();
+    }
+
+    private void PrepareStartupUnderlayOpacity()
+    {
+        try
+        {
+            ElementCompositionPreview.GetElementVisual(WorkspaceRootGrid).Opacity = 0.0f;
+            ElementCompositionPreview.GetElementVisual(LoginRootGrid).Opacity = 0.0f;
+        }
+        catch
+        {
+        }
     }
 
     private void ConfigureWindowAndBackdrop()
@@ -154,7 +169,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachLeftRailGlass(LeftRailGlassHost, cornerRadius: 16.0f);
-        LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost);
+        _startupGlassHandle = LiquidGlassSurface.AttachStartupLoadingGlass(StartupGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
@@ -165,6 +180,10 @@ public sealed partial class MainWindow : Window
         if (ViewModel.IsInitializing)
         {
             StartStartupPulseAnimation();
+        }
+        else if (!_startupRevealStarted)
+        {
+            _ = RevealFromStartupGlassAsync();
         }
     }
 
@@ -446,8 +465,89 @@ public sealed partial class MainWindow : Window
     {
         ApplyLocalWallpaper();
         await ViewModel.InitializeAsync();
-        StopStartupPulseAnimation();
         ApplyLocalWallpaper();
+
+        if (_liquidGlassInitialized && !_startupRevealStarted)
+        {
+            await RevealFromStartupGlassAsync();
+        }
+    }
+
+    private async Task RevealFromStartupGlassAsync()
+    {
+        if (_startupRevealStarted) return;
+        _startupRevealStarted = true;
+
+        try
+        {
+            FrameworkElement targetRoot = ViewModel.IsLoggedIn ? WorkspaceRootGrid : LoginRootGrid;
+            targetRoot.UpdateLayout();
+
+            Visual targetVisual = ElementCompositionPreview.GetElementVisual(targetRoot);
+            Compositor compositor = targetVisual.Compositor;
+            var easeOut = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 1.0f), new Vector2(0.36f, 1.0f));
+
+            // Fase 1: el contenido carga y aparece suavemente por debajo del desenfoque completo.
+            var underlayAnim = compositor.CreateScalarKeyFrameAnimation();
+            underlayAnim.InsertKeyFrame(0.0f, 0.0f);
+            underlayAnim.InsertKeyFrame(1.0f, 1.0f, easeOut);
+            underlayAnim.Duration = TimeSpan.FromMilliseconds(240);
+            targetVisual.StartAnimation("Opacity", underlayAnim);
+
+            await Task.Delay(180);
+
+            // Fase 2: el ícono central se desvanece y el desenfoque Liquid Glass se disuelve progresivamente.
+            StopStartupPulseAnimation();
+
+            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            var batchDone = new TaskCompletionSource();
+            batch.Completed += (_, _) => batchDone.TrySetResult();
+
+            Visual iconVisual = ElementCompositionPreview.GetElementVisual(StartupIconHost);
+            iconVisual.CenterPoint = new Vector3(42.0f, 42.0f, 0.0f);
+            var iconOpacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            iconOpacityAnim.InsertKeyFrame(1.0f, 0.0f, easeOut);
+            iconOpacityAnim.Duration = TimeSpan.FromMilliseconds(320);
+            iconVisual.StartAnimation("Opacity", iconOpacityAnim);
+
+            var iconScaleAnim = compositor.CreateVector3KeyFrameAnimation();
+            iconScaleAnim.InsertKeyFrame(1.0f, new Vector3(0.90f, 0.90f, 1.0f), easeOut);
+            iconScaleAnim.Duration = TimeSpan.FromMilliseconds(320);
+            iconVisual.StartAnimation("Scale", iconScaleAnim);
+
+            Visual sheenVisual = ElementCompositionPreview.GetElementVisual(StartupSheenBorder);
+            var sheenOpacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            sheenOpacityAnim.InsertKeyFrame(1.0f, 0.0f, easeOut);
+            sheenOpacityAnim.Duration = TimeSpan.FromMilliseconds(460);
+            sheenVisual.StartAnimation("Opacity", sheenOpacityAnim);
+
+            if (_startupGlassHandle is not null)
+            {
+                var tintOpacityAnim = compositor.CreateScalarKeyFrameAnimation();
+                tintOpacityAnim.InsertKeyFrame(1.0f, 0.0f, easeOut);
+                tintOpacityAnim.Duration = TimeSpan.FromMilliseconds(520);
+                _startupGlassHandle.TintVisual.StartAnimation("Opacity", tintOpacityAnim);
+
+                var blurAnim = compositor.CreateScalarKeyFrameAnimation();
+                blurAnim.InsertKeyFrame(0.0f, 26.0f);
+                blurAnim.InsertKeyFrame(1.0f, 0.0f, easeOut);
+                blurAnim.Duration = TimeSpan.FromMilliseconds(560);
+                _startupGlassHandle.BlurBrush.StartAnimation("StartupBlur.BlurAmount", blurAnim);
+            }
+
+            batch.End();
+            await Task.WhenAny(batchDone.Task, Task.Delay(750));
+        }
+        catch
+        {
+        }
+        finally
+        {
+            StopStartupPulseAnimation();
+            StartupLoadingOverlay.Visibility = Visibility.Collapsed;
+            ElementCompositionPreview.GetElementVisual(WorkspaceRootGrid).Opacity = 1.0f;
+            ElementCompositionPreview.GetElementVisual(LoginRootGrid).Opacity = 1.0f;
+        }
     }
 
     private void ApplyLocalWallpaper()

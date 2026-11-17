@@ -211,7 +211,8 @@
         </Grid>
 
         <!-- CAPA 1: LAYOUT HORIZONTAL ESTILO OBSIDIAN + LIQUID GLASS -->
-        <Grid Visibility="{x:Bind ViewModel.WorkspaceVisibility, Mode=OneWay}">
+        <Grid x:Name="WorkspaceRootGrid"
+              Visibility="{x:Bind ViewModel.WorkspaceVisibility, Mode=OneWay}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="80" />
                 <ColumnDefinition Width="*" />
@@ -788,7 +789,8 @@
         </Grid>
 
         <!-- CAPA 2: LOGIN OBLIGATORIO AL INICIAR SI NO HAY SESIÓN -->
-        <Grid Visibility="{x:Bind ViewModel.LoginOverlayVisibility, Mode=OneWay}"
+        <Grid x:Name="LoginRootGrid"
+              Visibility="{x:Bind ViewModel.LoginOverlayVisibility, Mode=OneWay}"
               Background="#E60D0E12">
             <Grid Width="340"
                   VerticalAlignment="Center"
@@ -866,13 +868,14 @@
             </Grid>
         </Grid>
 
-        <!-- CAPA 2C: CARGA INICIAL TODO LIQUID GLASS CON ÍCONO CENTRAL -->
+        <!-- CAPA 2C: CARGA INICIAL TODO LIQUID GLASS CON REVELADO PROGRESIVO -->
         <Grid x:Name="StartupLoadingOverlay"
-              Visibility="{x:Bind ViewModel.StartupOverlayVisibility, Mode=OneWay}"
+              Visibility="Visible"
               Background="Transparent">
             <Grid x:Name="StartupGlassHost"
                   IsHitTestVisible="False" />
-            <Border Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+            <Border x:Name="StartupSheenBorder"
+                    Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
                     Opacity="0.55"
                     IsHitTestVisible="False" />
 
