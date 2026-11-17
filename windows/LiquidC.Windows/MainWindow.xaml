@@ -593,14 +593,35 @@
                                 Background="{StaticResource LiquidGlassButtonBrush}"
                                 BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
                                 Click="OnCloseInspectorClick">
-                            <Path Width="14"
+                            <Grid Width="14"
                                   Height="14"
-                                  Data="{x:Bind vm:SolarSystemIcons.Close14}"
-                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                  StrokeThickness="1.65"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  UseLayoutRounding="True" />
+                                  UseLayoutRounding="False"
+                                  IsHitTestVisible="False">
+                                <Rectangle Width="12.5"
+                                           Height="1.75"
+                                           RadiusX="0.875"
+                                           RadiusY="0.875"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Fill="{StaticResource OnSurfaceVariantBrush}"
+                                           RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
+                                        <RotateTransform Angle="45" />
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
+                                <Rectangle Width="12.5"
+                                           Height="1.75"
+                                           RadiusX="0.875"
+                                           RadiusY="0.875"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Fill="{StaticResource OnSurfaceVariantBrush}"
+                                           RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
+                                        <RotateTransform Angle="-45" />
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
+                            </Grid>
                         </Button>
                     </Grid>
 
@@ -689,27 +710,61 @@
                                 Background="{StaticResource LiquidGlassButtonBrush}"
                                 BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
                                 Click="OnLiquidModalCloseClick">
-                            <Path Width="14"
+                            <Grid Width="14"
                                   Height="14"
-                                  Data="{x:Bind vm:SolarSystemIcons.Close14}"
-                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                  StrokeThickness="1.65"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  UseLayoutRounding="True" />
+                                  UseLayoutRounding="False"
+                                  IsHitTestVisible="False">
+                                <Rectangle Width="12.5"
+                                           Height="1.75"
+                                           RadiusX="0.875"
+                                           RadiusY="0.875"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Fill="{StaticResource OnSurfaceVariantBrush}"
+                                           RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
+                                        <RotateTransform Angle="45" />
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
+                                <Rectangle Width="12.5"
+                                           Height="1.75"
+                                           RadiusX="0.875"
+                                           RadiusY="0.875"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Fill="{StaticResource OnSurfaceVariantBrush}"
+                                           RenderTransformOrigin="0.5,0.5">
+                                    <Rectangle.RenderTransform>
+                                        <RotateTransform Angle="-45" />
+                                    </Rectangle.RenderTransform>
+                                </Rectangle>
+                            </Grid>
                         </Button>
                     </Grid>
 
-                    <ScrollViewer x:Name="ModalBodyScrollViewer"
-                                  Grid.Row="1"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  MaxHeight="440">
-                        <ContentControl x:Name="ModalBodyHost"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Stretch"
-                                        Padding="0,0,6,0" />
-                    </ScrollViewer>
+                    <Grid Grid.Row="1">
+                        <ScrollViewer x:Name="ModalBodyScrollViewer"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      MaxHeight="440">
+                            <ContentControl x:Name="ModalBodyHost"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Stretch"
+                                            Padding="0,12,6,12" />
+                        </ScrollViewer>
+
+                        <Border x:Name="ModalTopEdgeBlurHost"
+                                VerticalAlignment="Top"
+                                Height="26"
+                                Margin="0"
+                                IsHitTestVisible="False" />
+
+                        <Border x:Name="ModalBottomEdgeBlurHost"
+                                VerticalAlignment="Bottom"
+                                Height="26"
+                                Margin="0"
+                                IsHitTestVisible="False" />
+                    </Grid>
 
                     <StackPanel x:Name="ModalFooterPanel"
                                 Grid.Row="2"

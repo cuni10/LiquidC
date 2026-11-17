@@ -25,6 +25,9 @@ namespace LiquidC.Windows;
 public sealed partial class MainWindow : Window
 {
     private const int WM_GETMINMAXINFO = 0x0024;
+    private const uint WM_SETICON = 0x0080;
+    private const uint IMAGE_ICON = 1;
+    private const uint LR_LOADFROMFILE = 0x0010;
     private const nuint MinSizeSubclassId = 101;
     private const double MinWindowDipWidth = 920.0;
     private const double MinWindowDipHeight = 600.0;
@@ -32,6 +35,8 @@ public sealed partial class MainWindow : Window
     private const double DefaultWindowDipHeight = 780.0;
 
     private IntPtr _hWnd;
+    private IntPtr _hSmallIcon;
+    private IntPtr _hBigIcon;
     private SubclassProc? _subclassDelegate;
     private bool _liquidGlassInitialized;
     private string? _loadedWallpaperPath;
@@ -66,6 +71,7 @@ public sealed partial class MainWindow : Window
         _hWnd = WindowNative.GetWindowHandle(this);
         InstallMinMaxWindowSubclass(_hWnd);
         ApplyInitialDpiAwareWindowSize(_hWnd);
+        ApplyWindowIcons(_hWnd);
 
         this.Activated += async (_, args) =>
         {
@@ -76,7 +82,55 @@ public sealed partial class MainWindow : Window
                 await ViewModel.OnWindowActivatedAsync();
             }
         };
-        this.Closed += (_, _) => DetachMinMaxWindowSubclass();
+        this.Closed += (_, _) =>
+        {
+            DetachMinMaxWindowSubclass();
+            ReleaseWindowIcons();
+        };
+    }
+
+    private void ApplyWindowIcons(IntPtr hWnd)
+    {
+        try
+        {
+            string iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+            if (!File.Exists(iconPath)) return;
+
+            WindowId windowId = Win32Interop.GetWindowIdFromWindow(hWnd);
+            AppWindow appWindow = AppWindow.GetFromWindowId(windowId);
+            appWindow.Title = "LiquidC";
+            appWindow.SetIcon(iconPath);
+
+            ReleaseWindowIcons();
+            _hSmallIcon = LoadImageW(IntPtr.Zero, iconPath, IMAGE_ICON, 16, 16, LR_LOADFROMFILE);
+            _hBigIcon = LoadImageW(IntPtr.Zero, iconPath, IMAGE_ICON, 48, 48, LR_LOADFROMFILE);
+
+            if (_hSmallIcon != IntPtr.Zero)
+            {
+                SendMessageW(hWnd, WM_SETICON, (IntPtr)0, _hSmallIcon);
+            }
+            if (_hBigIcon != IntPtr.Zero)
+            {
+                SendMessageW(hWnd, WM_SETICON, (IntPtr)1, _hBigIcon);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void ReleaseWindowIcons()
+    {
+        if (_hSmallIcon != IntPtr.Zero)
+        {
+            DestroyIcon(_hSmallIcon);
+            _hSmallIcon = IntPtr.Zero;
+        }
+        if (_hBigIcon != IntPtr.Zero)
+        {
+            DestroyIcon(_hBigIcon);
+            _hBigIcon = IntPtr.Zero;
+        }
     }
 
     private void ConfigureLiquidGlassEffects()
@@ -89,6 +143,8 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
+        LiquidGlassSurface.AttachModalScrollEdge(ModalTopEdgeBlurHost, fromTop: true);
+        LiquidGlassSurface.AttachModalScrollEdge(ModalBottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.FlushDiagnosticLog();
     }
 
@@ -1204,6 +1260,25 @@ public sealed partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadImageW(
+        IntPtr hInst,
+        string lpszName,
+        uint uType,
+        int cxDesired,
+        int cyDesired,
+        uint fuLoad);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageW(
+        IntPtr hWnd,
+        uint Msg,
+        IntPtr wParam,
+        IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT

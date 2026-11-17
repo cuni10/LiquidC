@@ -27,6 +27,45 @@ public static class LiquidGlassSurface
     /// para bordes superior e inferior al hacer scroll.
     /// </summary>
     public static void AttachProgressiveScrollEdge(FrameworkElement host, bool fromTop)
+        => AttachScrollEdgeCore(
+            host,
+            fromTop,
+            effectName: fromTop ? "TopEdgeGlass" : "BottomEdgeGlass",
+            diagName: fromTop ? "TopEdge" : "BottomEdge",
+            blurAmount: 20.0f,
+            saturationBoost: 1.50f,
+            tintAlpha: (byte)(fromTop ? 92 : 76),
+            r: 13,
+            g: 14,
+            b: 18);
+
+    /// <summary>
+    /// Adjunta desenfoque suave superior e inferior para el ScrollViewer de los modales Ajustes y Archivadas.
+    /// </summary>
+    public static void AttachModalScrollEdge(FrameworkElement host, bool fromTop)
+        => AttachScrollEdgeCore(
+            host,
+            fromTop,
+            effectName: fromTop ? "ModalTopEdgeGlass" : "ModalBottomEdgeGlass",
+            diagName: fromTop ? "ModalTopEdge" : "ModalBottomEdge",
+            blurAmount: 10.0f,
+            saturationBoost: 1.25f,
+            tintAlpha: 105,
+            r: 16,
+            g: 18,
+            b: 24);
+
+    private static void AttachScrollEdgeCore(
+        FrameworkElement host,
+        bool fromTop,
+        string effectName,
+        string diagName,
+        float blurAmount,
+        float saturationBoost,
+        byte tintAlpha,
+        byte r,
+        byte g,
+        byte b)
     {
         try
         {
@@ -34,12 +73,12 @@ public static class LiquidGlassSurface
             ContainerVisual container = compositor.CreateContainerVisual();
             container.RelativeSizeAdjustment = Vector2.One;
 
-            // Un solo pase limpio de desenfoque + saturación sutil (brightnessLift = 0 para cero salto de luminancia sobre #0D0E12).
+            // Un solo pase limpio de desenfoque + saturación sutil (brightnessLift = 0 para cero salto de luminancia).
             CompositionEffectBrush glassBrush = CreateVibrantGlassBrush(
                 compositor,
-                effectName: fromTop ? "TopEdgeGlass" : "BottomEdgeGlass",
-                blurAmount: 20.0f,
-                saturationBoost: 1.50f,
+                effectName: effectName,
+                blurAmount: blurAmount,
+                saturationBoost: saturationBoost,
                 contrastGain: 1.00f,
                 brightnessLift: 0.0f);
 
@@ -60,10 +99,10 @@ public static class LiquidGlassSurface
             CompositionLinearGradientBrush tintGradient = CreateCosineVerticalBrush(
                 compositor,
                 fromTop: fromTop,
-                maxAlpha: (byte)(fromTop ? 92 : 76),
-                r: 13,
-                g: 14,
-                b: 18);
+                maxAlpha: tintAlpha,
+                r: r,
+                g: g,
+                b: b);
 
             SpriteVisual tintSprite = compositor.CreateSpriteVisual();
             tintSprite.RelativeSizeAdjustment = Vector2.One;
@@ -71,12 +110,12 @@ public static class LiquidGlassSurface
             container.Children.InsertAtTop(tintSprite);
 
             ElementCompositionPreview.SetElementChildVisual(host, container);
-            RecordDiag($"{(fromTop ? "TopEdge" : "BottomEdge")}: OK");
+            RecordDiag($"{diagName}: OK");
         }
         catch (Exception ex)
         {
-            RecordError(fromTop ? "TopEdge" : "BottomEdge", ex);
-            AttachSimpleFallbackBlur(host, 16.0f);
+            RecordError(diagName, ex);
+            AttachSimpleFallbackBlur(host, blurAmount);
         }
     }
 
