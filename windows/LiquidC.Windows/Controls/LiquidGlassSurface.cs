@@ -85,6 +85,37 @@ public static class LiquidGlassSurface
     /// bien visible sin contraste exagerado de aclarado/oscurecido tipo burbuja.
     /// </summary>
     public static void AttachCapsuleGlass(FrameworkElement host, float cornerRadius)
+        => AttachRoundedGlassCore(
+            host,
+            cornerRadius,
+            effectName: "CapsuleFlatGlass",
+            diagName: "TopPillCapsule",
+            blurAmount: 10.0f,
+            saturationBoost: 1.35f,
+            tintAlpha: 44);
+
+    /// <summary>
+    /// Adjunta superficie Liquid Glass amplia para ventanas modales (Ajustes y Archivadas)
+    /// con desenfoque profundo y velo ahumado que mantiene legibilidad sin romper la estética.
+    /// </summary>
+    public static void AttachModalGlass(FrameworkElement host, float cornerRadius)
+        => AttachRoundedGlassCore(
+            host,
+            cornerRadius,
+            effectName: "ModalLiquidGlass",
+            diagName: "ModalCardGlass",
+            blurAmount: 22.0f,
+            saturationBoost: 1.45f,
+            tintAlpha: 148);
+
+    private static void AttachRoundedGlassCore(
+        FrameworkElement host,
+        float cornerRadius,
+        string effectName,
+        string diagName,
+        float blurAmount,
+        float saturationBoost,
+        byte tintAlpha)
     {
         try
         {
@@ -96,12 +127,11 @@ public static class LiquidGlassSurface
             roundedGeo.CornerRadius = new Vector2(cornerRadius, cornerRadius);
             container.Clip = compositor.CreateGeometricClip(roundedGeo);
 
-            // Desenfoque más directo (10px) y saturación contenida para que el contenido trasero se note tras el vidrio.
             CompositionEffectBrush coreBrush = CreateVibrantGlassBrush(
                 compositor,
-                effectName: "CapsuleFlatGlass",
-                blurAmount: 10.0f,
-                saturationBoost: 1.35f,
+                effectName: effectName,
+                blurAmount: blurAmount,
+                saturationBoost: saturationBoost,
                 contrastGain: 1.00f,
                 brightnessLift: 0.0f);
 
@@ -110,14 +140,13 @@ public static class LiquidGlassSurface
             coreSprite.Brush = coreBrush;
             container.Children.InsertAtTop(coreSprite);
 
-            // Tinte oscuro ligero y plano (~17%) para mantener contraste sin ocultar el blur trasero.
             SpriteVisual tintSprite = compositor.CreateSpriteVisual();
             tintSprite.RelativeSizeAdjustment = Vector2.One;
-            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(44, 16, 18, 24));
+            tintSprite.Brush = compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(tintAlpha, 16, 18, 24));
             container.Children.InsertAtTop(tintSprite);
 
             Vector2 lastSize = new(-1f, -1f);
-            void UpdateCapsuleSize()
+            void UpdateBoundsSize()
             {
                 float w = (float)host.ActualWidth;
                 float h = (float)host.ActualHeight;
@@ -127,16 +156,16 @@ public static class LiquidGlassSurface
                 roundedGeo.Size = lastSize;
             }
 
-            UpdateCapsuleSize();
-            host.SizeChanged += (_, _) => UpdateCapsuleSize();
+            UpdateBoundsSize();
+            host.SizeChanged += (_, _) => UpdateBoundsSize();
 
             ElementCompositionPreview.SetElementChildVisual(host, container);
-            RecordDiag("TopPillCapsule: OK");
+            RecordDiag($"{diagName}: OK");
         }
         catch (Exception ex)
         {
-            RecordError("TopPillCapsule", ex);
-            AttachSimpleFallbackBlur(host, 10.0f);
+            RecordError(diagName, ex);
+            AttachSimpleFallbackBlur(host, blurAmount);
         }
     }
 

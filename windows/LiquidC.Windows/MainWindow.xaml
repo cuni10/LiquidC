@@ -637,6 +637,89 @@
             </Border>
         </Grid>
 
+        <!-- CAPA 2B: MODAL OVERLAY LIQUID GLASS (Ajustes y Archivadas) -->
+        <Grid x:Name="LiquidModalOverlay"
+              Visibility="Collapsed"
+              Background="#7207080B"
+              PointerPressed="OnLiquidModalBackdropPointerPressed"
+              KeyDown="OnLiquidModalKeyDown">
+            <Grid x:Name="LiquidModalCard"
+                  Width="470"
+                  MaxHeight="620"
+                  Margin="24,44,24,24"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  UseLayoutRounding="False">
+                <!-- Lente Liquid Glass vivo detrás de la tarjeta modal -->
+                <Grid x:Name="LiquidModalGlassHost"
+                      IsHitTestVisible="False" />
+
+                <!-- Tinte cristalino sutil + borde especular -->
+                <Border CornerRadius="24"
+                        Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                        BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
+                        BorderThickness="1"
+                        IsHitTestVisible="False" />
+
+                <Grid Margin="22" RowSpacing="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <ContentControl x:Name="ModalHeaderIconHost"
+                                            VerticalAlignment="Center"
+                                            IsHitTestVisible="False" />
+                            <TextBlock x:Name="ModalTitleText"
+                                       FontSize="15"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource OnSurfaceBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Button x:Name="LiquidModalCloseBtn"
+                                Width="32"
+                                Height="32"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource LiquidCircleButtonStyle}"
+                                Background="{StaticResource LiquidGlassButtonBrush}"
+                                BorderBrush="{StaticResource LiquidGlassSpecularBorderBrush}"
+                                Click="OnLiquidModalCloseClick">
+                            <Path Width="14"
+                                  Height="14"
+                                  Data="{x:Bind vm:SolarSystemIcons.Close14}"
+                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                  StrokeThickness="1.65"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  UseLayoutRounding="True" />
+                        </Button>
+                    </Grid>
+
+                    <ScrollViewer x:Name="ModalBodyScrollViewer"
+                                  Grid.Row="1"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  MaxHeight="440">
+                        <ContentControl x:Name="ModalBodyHost"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        Padding="0,0,6,0" />
+                    </ScrollViewer>
+
+                    <StackPanel x:Name="ModalFooterPanel"
+                                Grid.Row="2"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Spacing="10" />
+                </Grid>
+            </Grid>
+        </Grid>
+
         <!-- CAPA 2: LOGIN OBLIGATORIO AL INICIAR SI NO HAY SESIÓN -->
         <Grid Visibility="{x:Bind ViewModel.LoginOverlayVisibility, Mode=OneWay}"
               Background="#E60D0E12">

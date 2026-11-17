@@ -11,11 +11,13 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.Storage.Pickers;
+using Windows.System;
 using WinRT.Interop;
 
 namespace LiquidC.Windows;
@@ -32,6 +34,8 @@ public sealed partial class MainWindow : Window
     private IntPtr _hWnd;
     private SubclassProc? _subclassDelegate;
     private bool _liquidGlassInitialized;
+    private string? _loadedWallpaperPath;
+    private TaskCompletionSource<bool>? _activeModalTcs;
 
     private readonly Dictionary<string, FrameworkElement> _categoryCardPool = [];
     private int _currentCategoryColumns = -1;
@@ -84,6 +88,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachProgressiveScrollEdge(BottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.AttachCapsuleGlass(TopPillGlassHost, cornerRadius: 20.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
+        LiquidGlassSurface.AttachModalGlass(LiquidModalGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.FlushDiagnosticLog();
     }
 
@@ -328,16 +333,25 @@ public sealed partial class MainWindow : Window
         DimmingOverlay.Opacity = Math.Clamp(ViewModel.DeviceSettings.WallpaperDimming, 0.45, 0.95);
 
         string customPath = ViewModel.DeviceSettings.LocalWallpaperPath;
+        string? targetPath = null;
         if (!string.IsNullOrWhiteSpace(customPath) && File.Exists(customPath))
         {
-            WallpaperImage.Source = LoadOptimizedBitmap(customPath);
-            return;
+            targetPath = customPath;
+        }
+        else
+        {
+            string defaultPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "default_pc_dark.png");
+            if (File.Exists(defaultPath))
+            {
+                targetPath = defaultPath;
+            }
         }
 
-        string defaultPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "default_pc_dark.png");
-        if (File.Exists(defaultPath))
+        // Evita recargar y decodificar BitmapImage cuando la ruta no cambió (elimina el parpadeo negro al cerrar Ajustes).
+        if (targetPath is not null && !string.Equals(_loadedWallpaperPath, targetPath, StringComparison.OrdinalIgnoreCase))
         {
-            WallpaperImage.Source = LoadOptimizedBitmap(defaultPath);
+            _loadedWallpaperPath = targetPath;
+            WallpaperImage.Source = LoadOptimizedBitmap(targetPath);
         }
     }
 
@@ -421,49 +435,65 @@ public sealed partial class MainWindow : Window
 
     private async void OnShowArchivedDialogClick(object sender, RoutedEventArgs e)
     {
-        var panel = new StackPanel { Spacing = 8, MinWidth = 380 };
+        var panel = new StackPanel { Spacing = 8 };
         if (ViewModel.ArchivedActivities.Count == 0)
         {
-            panel.Children.Add(new TextBlock
+            panel.Children.Add(CreateModalSectionCard(new TextBlock
             {
-                Text = "—",
-                Foreground = new SolidColorBrush(Colors.Gray)
-            });
+                Text = "No hay actividades archivadas.",
+                FontSize = 13,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+            }));
         }
         else
         {
             foreach (ActivityItem item in ViewModel.ArchivedActivities.ToList())
             {
-                var row = new Grid { Padding = new Thickness(8, 6, 8, 6) };
+                var row = new Grid { ColumnSpacing = 10 };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-                var txt = new TextBlock { Text = item.Name, VerticalAlignment = VerticalAlignment.Center };
-                var btn = new Button { Content = "Reactivar", CornerRadius = new CornerRadius(6) };
+                var txt = new TextBlock
+                {
+                    Text = item.Name,
+                    FontSize = 13,
+                    FontWeight = Microsoft.UI.Text.FontWeights.Medium,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var btn = CreateGlassPillButton("Reactivar", isPrimary: true);
+                btn.Padding = new Thickness(12, 6, 12, 6);
                 btn.Click += async (_, _) =>
                 {
                     await ViewModel.SetActivityArchivedStateAsync(item, isArchived: false);
                     btn.IsEnabled = false;
-                    btn.Content = "OK";
+                    btn.Content = "Reactivada";
                 };
 
                 Grid.SetColumn(txt, 0);
                 Grid.SetColumn(btn, 1);
                 row.Children.Add(txt);
                 row.Children.Add(btn);
-                panel.Children.Add(row);
+                panel.Children.Add(CreateModalSectionCard(row));
             }
         }
 
-        var dialog = new ContentDialog
-        {
-            XamlRoot = RootGrid.XamlRoot,
-            Title = "Archivadas",
-            Content = panel,
-            CloseButtonText = "Cerrar",
-            RequestedTheme = ElementTheme.Dark
-        };
-        await dialog.ShowAsync();
+        await ShowLiquidModalAsync(
+            title: "Archivadas",
+            iconElement: CreatePreScaledIconElement(
+                SolarSystemIcons.Archive18,
+                ColorHelper.FromArgb(255, 184, 245, 0),
+                18,
+                1.65),
+            body: panel,
+            buildFooter: footer =>
+            {
+                Button closeBtn = CreateGlassPillButton("Cerrar");
+                closeBtn.Click += (_, _) => CloseLiquidModal(accepted: false);
+                footer.Children.Add(closeBtn);
+            });
     }
 
     private async Task ShowActivityEditorDialogAsync(ActivityItem? existing, string? preselectedCategoryId)
@@ -710,10 +740,10 @@ public sealed partial class MainWindow : Window
 
     private async void OnOpenSettingsDialogClick(object sender, RoutedEventArgs e)
     {
-        var pickWallpaperBtn = new Button
-        {
-            Content = "Seleccionar wallpaper..."
-        };
+        string originalWallpaperPath = ViewModel.DeviceSettings.LocalWallpaperPath;
+
+        Button pickWallpaperBtn = CreateGlassPillButton("Seleccionar wallpaper...");
+        pickWallpaperBtn.HorizontalAlignment = HorizontalAlignment.Left;
 
         var dimmingSlider = new Slider
         {
@@ -745,6 +775,18 @@ public sealed partial class MainWindow : Window
             DimmingOverlay.Opacity = Math.Clamp(args.NewValue / 100.0, 0.45, 0.95);
         };
 
+        var appearanceStack = new StackPanel { Spacing = 10 };
+        appearanceStack.Children.Add(new TextBlock
+        {
+            Text = "FONDO Y AMBIENTE",
+            FontSize = 11,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            CharacterSpacing = 80,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+        });
+        appearanceStack.Children.Add(pickWallpaperBtn);
+        appearanceStack.Children.Add(dimmingSlider);
+
         var sidebarSectionTitle = new TextBlock
         {
             Text = "CATEGORÍAS, ÍCONOS Y MENÚ LATERAL",
@@ -768,7 +810,7 @@ public sealed partial class MainWindow : Window
                 CategoryItem cat = orderedCats[i];
                 string currentKey = SolarCategoryIcons.ResolveIconKey(cat);
 
-                var rowGrid = new Grid { ColumnSpacing = 6 };
+                var rowGrid = new Grid { ColumnSpacing = 8 };
                 rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -780,8 +822,8 @@ public sealed partial class MainWindow : Window
                     Height = 34,
                     Padding = new Thickness(0),
                     Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
-                    Background = new SolidColorBrush(ColorHelper.FromArgb(255, 30, 33, 41)),
-                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(70, 255, 255, 255)),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(40, 255, 255, 255)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(48, 255, 255, 255)),
                     Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(currentKey), ColorHelper.FromArgb(255, 184, 245, 0), 18, 1.75)
                 };
                 ToolTipService.SetToolTip(iconCycleBtn, "Cambiar ícono");
@@ -805,6 +847,7 @@ public sealed partial class MainWindow : Window
                     {
                         Text = cat.Name,
                         FontSize = 13,
+                        Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
                         VerticalAlignment = VerticalAlignment.Center
                     },
                     IsChecked = ViewModel.IsCategoryInSidebar(cat.Id),
@@ -826,11 +869,14 @@ public sealed partial class MainWindow : Window
 
                 var upBtn = new Button
                 {
-                    Content = "↑",
                     Width = 28,
                     Height = 28,
                     Padding = new Thickness(0),
-                    IsEnabled = i > 0
+                    IsEnabled = i > 0,
+                    Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(40, 255, 255, 255)),
+                    Content = CreateSolarIconElement("M6 14.5L12 8.5L18 14.5", ColorHelper.FromArgb(255, 188, 194, 208), 14, 1.7)
                 };
                 upBtn.Click += async (_, _) =>
                 {
@@ -840,11 +886,14 @@ public sealed partial class MainWindow : Window
 
                 var downBtn = new Button
                 {
-                    Content = "↓",
                     Width = 28,
                     Height = 28,
                     Padding = new Thickness(0),
-                    IsEnabled = i < orderedCats.Count - 1
+                    IsEnabled = i < orderedCats.Count - 1,
+                    Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(40, 255, 255, 255)),
+                    Content = CreateSolarIconElement("M6 9.5L12 15.5L18 9.5", ColorHelper.FromArgb(255, 188, 194, 208), 14, 1.7)
                 };
                 downBtn.Click += async (_, _) =>
                 {
@@ -860,22 +909,23 @@ public sealed partial class MainWindow : Window
                 rowGrid.Children.Add(cb);
                 rowGrid.Children.Add(upBtn);
                 rowGrid.Children.Add(downBtn);
-                sidebarListPanel.Children.Add(rowGrid);
+                sidebarListPanel.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(12),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(62, 30, 33, 41)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Child = rowGrid
+                });
             }
         }
 
         RebuildCategoryConfigRows();
 
-        var syncNowBtn = new Button
-        {
-            Content = "Sincronizar ahora"
-        };
-        syncNowBtn.Click += async (_, _) =>
-        {
-            syncNowBtn.IsEnabled = false;
-            await ViewModel.ForceCloudSyncAsync();
-            syncNowBtn.IsEnabled = true;
-        };
+        var categoriesStack = new StackPanel { Spacing = 10 };
+        categoriesStack.Children.Add(sidebarSectionTitle);
+        categoriesStack.Children.Add(sidebarListPanel);
 
         var accountText = new TextBlock
         {
@@ -884,60 +934,65 @@ public sealed partial class MainWindow : Window
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
         };
 
-        var logoutRequested = false;
-        var logoutBtn = new Button
+        Button syncNowBtn = CreateGlassPillButton("Sincronizar ahora");
+        syncNowBtn.Click += async (_, _) =>
         {
-            Content = "Cerrar sesión",
-            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 239, 68, 68))
+            syncNowBtn.IsEnabled = false;
+            await ViewModel.ForceCloudSyncAsync();
+            accountText.Text = $"{ViewModel.CurrentUserEmailDisplay} · {(ViewModel.IsCloudOnline ? ViewModel.SyncStatusText : "Offline")}";
+            syncNowBtn.IsEnabled = true;
         };
 
-        var panel = new StackPanel { Spacing = 14, Width = 380, UseLayoutRounding = true };
-        panel.Children.Add(pickWallpaperBtn);
-        panel.Children.Add(dimmingSlider);
-        panel.Children.Add(new Border
+        var logoutRequested = false;
+        Button logoutBtn = CreateGlassPillButton("Cerrar sesión", isDanger: true);
+        logoutBtn.Click += (_, _) =>
         {
-            Height = 1,
-            Background = new SolidColorBrush(ColorHelper.FromArgb(255, 35, 38, 47))
-        });
-        panel.Children.Add(sidebarSectionTitle);
-        panel.Children.Add(sidebarListPanel);
-        panel.Children.Add(new Border
+            logoutRequested = true;
+            CloseLiquidModal(accepted: false);
+        };
+
+        var accountStack = new StackPanel { Spacing = 10 };
+        accountStack.Children.Add(new TextBlock
         {
-            Height = 1,
-            Background = new SolidColorBrush(ColorHelper.FromArgb(255, 35, 38, 47))
+            Text = "CUENTA Y SINCRONIZACIÓN",
+            FontSize = 11,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            CharacterSpacing = 80,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
         });
-        panel.Children.Add(accountText);
-        panel.Children.Add(new StackPanel
+        accountStack.Children.Add(accountText);
+        accountStack.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 10,
             Children = { syncNowBtn, logoutBtn }
         });
 
-        var dialog = new ContentDialog
-        {
-            XamlRoot = RootGrid.XamlRoot,
-            UseLayoutRounding = true,
-            Title = "Ajustes",
-            Content = new ScrollViewer
+        var panel = new StackPanel { Spacing = 12, UseLayoutRounding = true };
+        panel.Children.Add(CreateModalSectionCard(appearanceStack));
+        panel.Children.Add(CreateModalSectionCard(categoriesStack));
+        panel.Children.Add(CreateModalSectionCard(accountStack));
+
+        bool accepted = await ShowLiquidModalAsync(
+            title: "Ajustes",
+            iconElement: CreatePreScaledIconElement(
+                SolarSystemIcons.Settings18,
+                ColorHelper.FromArgb(255, 184, 245, 0),
+                18,
+                1.65),
+            body: panel,
+            buildFooter: footer =>
             {
-                Content = panel,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 520
-            },
-            PrimaryButtonText = "OK",
-            CloseButtonText = "Cancelar",
-            DefaultButton = ContentDialogButton.Primary,
-            RequestedTheme = ElementTheme.Dark
-        };
+                Button cancelBtn = CreateGlassPillButton("Cancelar");
+                cancelBtn.Click += (_, _) => CloseLiquidModal(accepted: false);
 
-        logoutBtn.Click += (_, _) =>
-        {
-            logoutRequested = true;
-            dialog.Hide();
-        };
+                Button saveBtn = CreateGlassPillButton("Guardar", isPrimary: true);
+                saveBtn.Click += (_, _) => CloseLiquidModal(accepted: true);
 
-        ContentDialogResult result = await dialog.ShowAsync();
+                footer.Children.Add(cancelBtn);
+                footer.Children.Add(saveBtn);
+            });
+
         if (logoutRequested)
         {
             LoginPasswordBox.Password = string.Empty;
@@ -945,7 +1000,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (result == ContentDialogResult.Primary)
+        if (accepted)
         {
             ViewModel.DeviceSettings.WallpaperDimming = dimmingSlider.Value / 100.0;
             ApplyLocalWallpaper();
@@ -953,9 +1008,146 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            ViewModel.DeviceSettings.LocalWallpaperPath = originalWallpaperPath;
             ApplyLocalWallpaper();
         }
     }
+
+    private Task<bool> ShowLiquidModalAsync(
+        string title,
+        FrameworkElement iconElement,
+        FrameworkElement body,
+        Action<StackPanel> buildFooter)
+    {
+        _activeModalTcs?.TrySetResult(false);
+        var tcs = new TaskCompletionSource<bool>();
+        _activeModalTcs = tcs;
+
+        ModalTitleText.Text = title;
+        ModalHeaderIconHost.Content = iconElement;
+        ModalBodyHost.Content = body;
+        ModalFooterPanel.Children.Clear();
+        buildFooter(ModalFooterPanel);
+
+        LiquidModalOverlay.Visibility = Visibility.Visible;
+        ModalBodyScrollViewer.ChangeView(0, 0, 1, disableAnimation: true);
+        AnimateLiquidModalOpen();
+        LiquidModalCloseBtn.Focus(FocusState.Programmatic);
+
+        return tcs.Task;
+    }
+
+    private void CloseLiquidModal(bool accepted)
+    {
+        if (LiquidModalOverlay.Visibility == Visibility.Visible)
+        {
+            LiquidModalOverlay.Visibility = Visibility.Collapsed;
+            ModalBodyHost.Content = null;
+            ModalFooterPanel.Children.Clear();
+        }
+
+        TaskCompletionSource<bool>? tcs = _activeModalTcs;
+        _activeModalTcs = null;
+        tcs?.TrySetResult(accepted);
+    }
+
+    private void AnimateLiquidModalOpen()
+    {
+        try
+        {
+            Visual visual = ElementCompositionPreview.GetElementVisual(LiquidModalCard);
+            Compositor compositor = visual.Compositor;
+            var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1.0f), new Vector2(0.30f, 1.0f));
+
+            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            opacityAnim.InsertKeyFrame(0.0f, 0.0f);
+            opacityAnim.InsertKeyFrame(1.0f, 1.0f, ease);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(160);
+            visual.StartAnimation("Opacity", opacityAnim);
+        }
+        catch
+        {
+        }
+    }
+
+    private void OnLiquidModalCloseClick(object sender, RoutedEventArgs e)
+    {
+        CloseLiquidModal(accepted: false);
+    }
+
+    private void OnLiquidModalBackdropPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, LiquidModalOverlay))
+        {
+            e.Handled = true;
+            CloseLiquidModal(accepted: false);
+        }
+    }
+
+    private void OnLiquidModalKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            CloseLiquidModal(accepted: false);
+        }
+    }
+
+    private static Border CreateModalSectionCard(UIElement child)
+        => new()
+        {
+            CornerRadius = new CornerRadius(16),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(66, 30, 33, 41)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(26, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(14, 12, 14, 12),
+            Child = child
+        };
+
+    private static Button CreateGlassPillButton(string text, bool isPrimary = false, bool isDanger = false)
+    {
+        var btn = new Button
+        {
+            Content = text,
+            Style = (Style)Application.Current.Resources["LiquidGlassPillButtonStyle"]
+        };
+
+        if (isPrimary)
+        {
+            btn.Background = new SolidColorBrush(ColorHelper.FromArgb(44, 184, 245, 0));
+            btn.BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(115, 184, 245, 0));
+            btn.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0));
+        }
+        else if (isDanger)
+        {
+            btn.Background = new SolidColorBrush(ColorHelper.FromArgb(34, 239, 68, 68));
+            btn.BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(90, 239, 68, 68));
+            btn.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 248, 113, 113));
+        }
+
+        return btn;
+    }
+
+    private static FrameworkElement CreatePreScaledIconElement(
+        string scaledPathData,
+        global::Windows.UI.Color strokeColor,
+        double boxSize = 18,
+        double strokeThickness = 1.65)
+        => new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Width = boxSize,
+            Height = boxSize,
+            Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), scaledPathData),
+            Stroke = new SolidColorBrush(strokeColor),
+            StrokeThickness = strokeThickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Stretch = Stretch.None,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            UseLayoutRounding = true
+        };
 
     private static FrameworkElement CreateSolarIconElement(
         string pathData,
