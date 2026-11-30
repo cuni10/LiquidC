@@ -322,25 +322,6 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-
-                            <!-- Archivadas (Solar archive-minimalistic-linear) -->
-                            <Button Width="42"
-                                    Height="42"
-                                    Style="{StaticResource LiquidCircleButtonStyle}"
-                                    Background="Transparent"
-                                    BorderBrush="Transparent"
-                                    Click="OnShowArchivedDialogClick"
-                                    ToolTipService.ToolTip="Archivadas">
-                                <Path Width="18"
-                                      Height="18"
-                                      Data="{x:Bind vm:SolarSystemIcons.Archive18}"
-                                      Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                      StrokeThickness="1.6"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round"
-                                      UseLayoutRounding="True" />
-                            </Button>
                         </StackPanel>
                     </Grid>
 

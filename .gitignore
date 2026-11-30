@@ -12,6 +12,7 @@ windows/**/obj/
 windows/**/Publish/
 windows/**/*.aps
 *.nupkg
+dist/
 
 # iOS / Xcode / XcodeGen
 ios/*.xcodeproj/project.xcworkspace/

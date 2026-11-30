@@ -11,7 +11,6 @@ struct DashboardView: View {
     @State private var isCreatingNewActivity = false
     @State private var preselectedCategoryIdForNew: String? = nil
     @State private var isShowingSettings = false
-    @State private var isShowingArchived = false
     @State private var inspectedHistoryDate: Date?
     @State private var isShowingHistoryAlert = false
 
@@ -46,7 +45,10 @@ struct DashboardView: View {
                 .opacity(wallpaperStore.dimmingOpacity)
                 .ignoresSafeArea()
 
-            if store.isLoggedIn {
+            if store.isInitialLoading {
+                initialLoadingOverlay
+                    .transition(.opacity)
+            } else if store.isLoggedIn {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 16) {
                         ProgressiveGitHubGridView(store: store) { pastDate in
@@ -77,7 +79,7 @@ struct DashboardView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 16)
                 }
                 .onDrop(of: [.text], isTargeted: nil) { _ in
                     store.finishCategoryDrag()
@@ -94,15 +96,15 @@ struct DashboardView: View {
                     )
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    LiquidGlassBottomBar(
-                        store: store,
-                        onOpenArchived: { isShowingArchived = true }
-                    )
+                    LiquidGlassBottomBar(store: store)
                 }
+                .transition(.opacity)
             } else {
                 mandatoryLoginOverlay
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.28), value: store.isInitialLoading)
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active && store.isLoggedIn {
@@ -128,9 +130,6 @@ struct DashboardView: View {
         .sheet(isPresented: $isShowingSettings) {
             AuthSettingsSheet(store: store, wallpaperStore: wallpaperStore)
         }
-        .sheet(isPresented: $isShowingArchived) {
-            ArchivedActivitiesSheet(store: store)
-        }
         .alert(
             inspectedHistoryDate.map { LogicalDateService.isoDateString(from: $0) } ?? "",
             isPresented: $isShowingHistoryAlert
@@ -145,6 +144,31 @@ struct DashboardView: View {
                 Text(names.isEmpty ? "—" : "• " + names.joined(separator: "\n• "))
             }
         }
+    }
+
+    private var initialLoadingOverlay: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                Circle()
+                    .fill(Color.neonLime.opacity(0.16))
+                    .frame(width: 72, height: 72)
+                SolarIcon(kind: .widget, size: 28, color: .neonLime, lineWidth: 1.9)
+            }
+            .glassEffect(.regular, in: .circle)
+
+            HStack(spacing: 10) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .tint(Color.neonLime)
+                Text("Cargando datos...")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.onSurface)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .glassEffect(.regular, in: .capsule)
+        }
+        .padding(28)
     }
 
     private var mandatoryLoginOverlay: some View {
@@ -377,40 +401,3 @@ private struct CategoryDropDelegate: DropDelegate {
     }
 }
 
-private struct ArchivedActivitiesSheet: View {
-    @ObservedObject var store: FirestoreManager
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if store.archivedActivities.isEmpty {
-                    Text("—")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(store.archivedActivities) { archived in
-                        HStack {
-                            Text(archived.name)
-                                .foregroundStyle(Color.onSurface)
-                            Spacer()
-                            Button("Reactivar") {
-                                store.setActivityArchived(archived.id, isArchived: false)
-                            }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.neonLime)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Archivadas")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("OK") { dismiss() }
-                        .foregroundStyle(Color.neonLime)
-                }
-            }
-        }
-        .preferredColorScheme(.dark)
-    }
-}

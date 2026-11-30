@@ -15,6 +15,7 @@ final class FirestoreManager: ObservableObject {
     static let apiKey = "AIzaSyDOK-AFdV2ao-YAN7IpCwNVAFrCEHfkPu0"
     static let storageBucket = "liquidc-cuni.firebasestorage.app"
 
+    @Published var isInitialLoading: Bool = true
     @Published var isLoggedIn: Bool = false
     @Published var loginErrorText: String = ""
     @Published var isOnline: Bool = false
@@ -206,6 +207,8 @@ final class FirestoreManager: ObservableObject {
     }
 
     private func initializeSessionOrReset() async {
+        defer { isInitialLoading = false }
+
         let savedVersion = UserDefaults.standard.string(forKey: Self.sessionVersionKey)
         guard savedVersion == Self.currentSessionVersion,
               let savedRefresh = UserDefaults.standard.string(forKey: refreshTokenKey),
@@ -288,9 +291,11 @@ final class FirestoreManager: ObservableObject {
             UserDefaults.standard.set(cleanEmail, forKey: emailKey)
 
             resetLocalDatabaseToSeed()
+            self.isInitialLoading = true
             self.isLoggedIn = true
 
             await pullRemoteChanges(seedIfEmpty: true, ignoreCooldown: true)
+            self.isInitialLoading = false
             startWatchdogLoop()
         } catch {
             loginErrorText = error.localizedDescription

@@ -15,16 +15,24 @@ struct LiquidGlassTopBar: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 14) {
-            HStack(spacing: 10) {
-                // Exclusivo iPhone: Únicamente el icono de engranaje (ajustes) y nada más
-                Button(action: onOpenSettings) {
-                    SolarIcon(kind: .settings, size: 18, color: .onSurfaceVariant, lineWidth: 1.8)
-                        .frame(width: 40, height: 40)
+            ZStack {
+                HStack {
+                    Button(action: onOpenSettings) {
+                        SolarIcon(kind: .settings, size: 18, color: .onSurfaceVariant, lineWidth: 1.8)
+                            .frame(width: 40, height: 40)
+                    }
+                    .glassEffect(.regular.interactive(), in: .circle)
+
+                    Spacer()
+
+                    Button(action: onOpenNewActivity) {
+                        SolarIcon(kind: .addCircle, size: 20, color: .neonLime, lineWidth: 1.9)
+                            .frame(width: 40, height: 40)
+                    }
+                    .buttonStyle(.glass)
                 }
-                .glassEffect(.regular.interactive(), in: .circle)
 
-                Spacer(minLength: 4)
-
+                // Cápsula Hoy / Ayer centrada exactamente en el medio de la barra superior
                 HStack(spacing: 4) {
                     Button {
                         withAnimation(.snappy(duration: 0.18)) {
@@ -63,12 +71,6 @@ struct LiquidGlassTopBar: View {
                 }
                 .padding(4)
                 .glassEffect(.regular.interactive(), in: .capsule)
-
-                Button(action: onOpenNewActivity) {
-                    SolarIcon(kind: .addCircle, size: 20, color: .neonLime, lineWidth: 1.9)
-                        .frame(width: 40, height: 40)
-                }
-                .buttonStyle(.glass)
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)

@@ -6,15 +6,13 @@ Aplicación personal multiplataforma con **dos clientes 100% nativos** (**Swift 
 
 ## Estructura del Monorepo
 
-* [`backend/`](./backend): Reglas de seguridad (`firestore.rules`, `storage.rules`) y semilla inicial (`seed/initial_data.json`) con las 3 categorías (*Actividad Física*, *PC / Creación y Desarrollo*, *Estudio*) y las 9 actividades iniciales.
-* [`shared-spec/`](./shared-spec): Contrato de sincronización ([`schema.md`](./shared-spec/schema.md)) y plantillas Markdown de las rutinas ([`movilidad.md`](./shared-spec/routines/movilidad.md) y [`ejercicio_casa.md`](./shared-spec/routines/ejercicio_casa.md)).
-* [`windows/`](./windows): Cliente nativo de escritorio en **C# (.NET 10) + WinUI 3** configurado como ejecutable portable (`<WindowsPackageType>None</WindowsPackageType>` y `<WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>`).
-* [`ios/`](./ios): Cliente nativo **iOS 26+ (Swift 6 + SwiftUI)** con `GlassEffectContainer`, `.glassEffect()` y **Firebase Apple SDK `v13.2.0`** vía Swift Package Manager, gestionado mediante `project.yml` (XcodeGen).
-* [`.github/workflows/`](./.github/workflows):
-  * [`ios-sidestore-ipa.yml`](./.github/workflows/ios-sidestore-ipa.yml): Compila automáticamente en `macos-latest` con Xcode 26 y empaqueta `LiquidC.ipa` listo para instalar mediante **SideStore**.
-  * [`windows-portable-exe.yml`](./.github/workflows/windows-portable-exe.yml): Compila y publica el `.exe` portable autocontenido para Windows 11 (`win-x64`).
-* [`assets/`](./assets): Íconos nativos (`#000000` + `#ccff11`) para iOS 26 y Windows 11 (`.ico`) y wallpaper oscuro predeterminado.
-* [`mcp-server/`](./mcp-server): Microservicio **MCP (Model Context Protocol)** para interactuar con la base de datos de LiquidC desde **Gemini** en lenguaje natural.
+* [`assets/`](./assets): Íconos nativos para iOS 26 y Windows 11 (`app.ico`, `app_logo_windows.png`) y wallpaper oscuro predeterminado.
+* [`backend/`](./backend): Reglas de seguridad (`firestore.rules`, `storage.rules`) y semilla inicial (`seed/initial_data.json`).
+* [`docs/`](./docs): Contrato de sincronización ([`spec/schema.md`](./docs/spec/schema.md)), rutinas base y guía de efectos ([`LIQUID_GLASS_GUIDE.md`](./docs/LIQUID_GLASS_GUIDE.md)).
+* [`ios/`](./ios): Cliente nativo **iOS 26+ (Swift 6 + SwiftUI)** con `GlassEffectContainer`, `.glassEffect()` y **Firebase Apple SDK `v13.2.0`**, gestionado mediante `project.yml` (XcodeGen).
+* [`windows/`](./windows): Cliente nativo de escritorio en **C# (.NET 10) + WinUI 3** (`LiquidC.Windows`) y script del instalador (`installer/LiquidC.iss`).
+* [`dist/windows/`](./dist/windows): Carpeta de salida final local separada en `portable/` (ejecutable autocontenido) e `installer/` (`LiquidC-Setup-x64.exe`).
+* [`.github/workflows/`](./.github/workflows): Builds automáticos para iOS (`.ipa` SideStore) y Windows (`.exe` portable).
 
 ---
 
