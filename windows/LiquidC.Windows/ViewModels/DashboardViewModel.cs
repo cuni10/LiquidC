@@ -620,6 +620,25 @@ public sealed class DashboardViewModel : ObservableObject
                 {
                     _deviceSettings.SidebarCategoryIds = null;
                 }
+
+                if (_inspectedActivity is not null)
+                {
+                    ActivityItem? refreshed = _snapshot.Activities.FirstOrDefault(a => a.Id == _inspectedActivity.Id && !a.IsArchived);
+                    if (refreshed is null)
+                    {
+                        InspectedActivity = null;
+                    }
+                    else
+                    {
+                        bool titleChanged = !string.Equals(_inspectedActivity.Name, refreshed.Name, StringComparison.Ordinal);
+                        bool mdChanged = !string.Equals(_inspectedActivity.MarkdownContent, refreshed.MarkdownContent, StringComparison.Ordinal);
+                        _inspectedActivity = refreshed;
+                        if (titleChanged) OnPropertyChanged(nameof(InspectedActivityTitle));
+                        if (mdChanged) OnPropertyChanged(nameof(InspectedActivityMarkdown));
+                        OnPropertyChanged(nameof(InspectedActivityAttachments));
+                    }
+                }
+
                 RebuildAllViewModels();
             });
         };
@@ -891,11 +910,13 @@ public sealed class DashboardViewModel : ObservableObject
 
     public async Task UpdateActivityMarkdownAsync(ActivityItem target, string markdownContent)
     {
-        target.MarkdownContent = markdownContent;
-        target.HasDetail = !string.IsNullOrWhiteSpace(markdownContent) || target.Attachments.Count > 0;
+        ActivityItem liveTarget = _snapshot.Activities.FirstOrDefault(a => a.Id == target.Id) ?? target;
+        liveTarget.MarkdownContent = markdownContent;
+        liveTarget.HasDetail = !string.IsNullOrWhiteSpace(markdownContent) || liveTarget.Attachments.Count > 0;
 
-        if (InspectedActivity?.Id == target.Id)
+        if (InspectedActivity?.Id == liveTarget.Id)
         {
+            _inspectedActivity = liveTarget;
             OnPropertyChanged(nameof(InspectedActivityMarkdown));
         }
 
@@ -904,7 +925,7 @@ public sealed class DashboardViewModel : ObservableObject
         await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
         {
             Type = MutationType.UpsertActivity,
-            ActivityPayload = target
+            ActivityPayload = liveTarget
         });
     }
 

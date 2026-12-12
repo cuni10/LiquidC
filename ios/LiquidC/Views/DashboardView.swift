@@ -11,6 +11,8 @@ struct DashboardView: View {
     @State private var isCreatingNewActivity = false
     @State private var preselectedCategoryIdForNew: String? = nil
     @State private var isShowingSettings = false
+    @State private var isBottomBarCompact = false
+    @State private var lastScrollOffsetY: CGFloat = 0
     @State private var inspectedHistoryDate: Date?
     @State private var isShowingHistoryAlert = false
 
@@ -81,6 +83,34 @@ struct DashboardView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 16)
                 }
+                .onScrollGeometryChange(for: CGFloat.self) { geo in
+                    geo.contentOffset.y + geo.contentInsets.top
+                } action: { _, newY in
+                    let clampedY = max(0, newY)
+                    let delta = clampedY - lastScrollOffsetY
+                    if clampedY <= 12 {
+                        if isBottomBarCompact {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                                isBottomBarCompact = false
+                            }
+                        }
+                        lastScrollOffsetY = clampedY
+                    } else if delta > 10 {
+                        if !isBottomBarCompact {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                                isBottomBarCompact = true
+                            }
+                        }
+                        lastScrollOffsetY = clampedY
+                    } else if delta < -10 {
+                        if isBottomBarCompact {
+                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                                isBottomBarCompact = false
+                            }
+                        }
+                        lastScrollOffsetY = clampedY
+                    }
+                }
                 .onDrop(of: [.text], isTargeted: nil) { _ in
                     store.finishCategoryDrag()
                     return false
@@ -96,7 +126,7 @@ struct DashboardView: View {
                     )
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    LiquidGlassBottomBar(store: store)
+                    LiquidGlassBottomBar(store: store, isCompact: isBottomBarCompact)
                 }
                 .transition(.opacity)
             } else {
