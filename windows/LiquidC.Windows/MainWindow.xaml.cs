@@ -867,13 +867,31 @@ public sealed partial class MainWindow : Window
 
     private void RefreshInspectorMarkdown(bool resetScroll)
     {
-        InspectorMarkdownHost.Content = MinimalMarkdownRenderer.Build(ViewModel.InspectedActivity?.MarkdownContent);
+        double savedOffset = InspectorScrollViewer.VerticalOffset;
+        InspectorMarkdownHost.Content = MinimalMarkdownRenderer.Build(
+            ViewModel.InspectedActivity?.MarkdownContent,
+            lineIdx => _ = ToggleInspectedMarkdownTaskAsync(lineIdx));
         InspectorRootGrid.UpdateLayout();
         if (resetScroll)
         {
             InspectorScrollViewer.ChangeView(0, 0, 1, disableAnimation: true);
         }
+        else if (savedOffset > 0)
+        {
+            InspectorScrollViewer.ChangeView(0, savedOffset, 1, disableAnimation: true);
+        }
         UpdateInspectorScrollBlurVisibility();
+    }
+
+    private async Task ToggleInspectedMarkdownTaskAsync(int lineIndex)
+    {
+        if (ViewModel.InspectedActivity is not ActivityItem activity) return;
+
+        string normalized = MinimalMarkdownRenderer.NormalizeLineEndings(activity.MarkdownContent);
+        string updated = MinimalMarkdownRenderer.ToggleTaskAtLine(normalized, lineIndex);
+        if (string.Equals(updated, normalized, StringComparison.Ordinal)) return;
+
+        await ViewModel.UpdateActivityMarkdownAsync(activity, updated);
     }
 
     private void OnInspectorScrollMetricsChanged(object sender, SizeChangedEventArgs e)
@@ -1088,6 +1106,11 @@ public sealed partial class MainWindow : Window
         };
 
         bool isPreviewMode = false;
+        Button addCheckboxBtn = CreateGlassPillButton("+ ☐");
+        addCheckboxBtn.Padding = new Thickness(9, 5, 9, 5);
+        addCheckboxBtn.FontSize = 11.5;
+        ToolTipService.SetToolTip(addCheckboxBtn, "Insertar checkbox Markdown");
+
         Button importMdBtn = CreateGlassPillButton("Cargar .md");
         importMdBtn.Padding = new Thickness(10, 5, 10, 5);
         importMdBtn.FontSize = 11.5;
@@ -1111,9 +1134,34 @@ public sealed partial class MainWindow : Window
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(12),
                 MinHeight = 156,
-                Child = MinimalMarkdownRenderer.Build(normalized)
+                Child = MinimalMarkdownRenderer.Build(
+                    normalized,
+                    lineIdx =>
+                    {
+                        markdownBox.Text = MinimalMarkdownRenderer.ToggleTaskAtLine(markdownBox.Text, lineIdx);
+                        RefreshMarkdownPreview();
+                    })
             };
         }
+
+        addCheckboxBtn.Click += (_, _) =>
+        {
+            if (isPreviewMode)
+            {
+                isPreviewMode = false;
+                markdownSlot.Child = markdownBox;
+                previewToggleBtn.Content = "Vista previa";
+            }
+
+            string current = MinimalMarkdownRenderer.NormalizeLineEndings(markdownBox.Text);
+            int caret = Math.Clamp(markdownBox.SelectionStart, 0, current.Length);
+            bool needLeadingNewline = caret > 0 && current[caret - 1] != '\n';
+            string insertion = (needLeadingNewline ? "\n" : string.Empty) + "- [ ] ";
+            markdownBox.Text = current.Insert(caret, insertion);
+            markdownBox.SelectionStart = caret + insertion.Length;
+            markdownBox.SelectionLength = 0;
+            markdownBox.Focus(FocusState.Programmatic);
+        };
 
         previewToggleBtn.Click += (_, _) =>
         {
@@ -1199,7 +1247,7 @@ public sealed partial class MainWindow : Window
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
-            Children = { importMdBtn, exportMdBtn, previewToggleBtn }
+            Children = { addCheckboxBtn, importMdBtn, exportMdBtn, previewToggleBtn }
         };
         Grid.SetColumn(mdHeaderLabel, 0);
         Grid.SetColumn(mdToolbar, 1);

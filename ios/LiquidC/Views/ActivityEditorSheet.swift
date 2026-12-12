@@ -15,6 +15,7 @@ struct ActivityEditorSheet: View {
     @State private var newCategoryName: String = ""
     @State private var selectedCategoryIcon: String = "widget"
     @State private var markdownContent: String = ""
+    @State private var isPreviewingMarkdown: Bool = false
     @State private var attachments: [AttachmentItem] = []
     @State private var isShowingFileImporter = false
     @State private var uploadStatus: String = ""
@@ -72,9 +73,39 @@ struct ActivityEditorSheet: View {
                 }
 
                 Section("Rutina o Apuntes en Markdown") {
-                    TextEditor(text: $markdownContent)
-                        .frame(minHeight: 160)
-                        .font(.system(size: 14, design: .monospaced))
+                    HStack(spacing: 10) {
+                        Button {
+                            isPreviewingMarkdown = false
+                            let normalized = MinimalMarkdownView.normalizeLineEndings(markdownContent)
+                            let prefix = normalized.isEmpty || normalized.hasSuffix("\n") ? "" : "\n"
+                            markdownContent = normalized + prefix + "- [ ] "
+                        } label: {
+                            Label("Checkbox", systemImage: "checklist")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.neonLime)
+                        }
+                        .buttonStyle(.borderless)
+
+                        Spacer()
+
+                        Button(isPreviewingMarkdown ? "Editar" : "Vista previa") {
+                            isPreviewingMarkdown.toggle()
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.neonLime)
+                        .buttonStyle(.borderless)
+                    }
+
+                    if isPreviewingMarkdown {
+                        MinimalMarkdownView(markdown: markdownContent) { lineIndex in
+                            markdownContent = MinimalMarkdownView.toggleCheckbox(in: markdownContent, atLine: lineIndex)
+                        }
+                        .padding(.vertical, 6)
+                    } else {
+                        TextEditor(text: $markdownContent)
+                            .frame(minHeight: 160)
+                            .font(.system(size: 14, design: .monospaced))
+                    }
                 }
 
                 Section("Adjuntos en Firebase Storage (PDF / Imágenes)") {

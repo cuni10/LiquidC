@@ -889,6 +889,25 @@ public sealed class DashboardViewModel : ObservableObject
         });
     }
 
+    public async Task UpdateActivityMarkdownAsync(ActivityItem target, string markdownContent)
+    {
+        target.MarkdownContent = markdownContent;
+        target.HasDetail = !string.IsNullOrWhiteSpace(markdownContent) || target.Attachments.Count > 0;
+
+        if (InspectedActivity?.Id == target.Id)
+        {
+            OnPropertyChanged(nameof(InspectedActivityMarkdown));
+        }
+
+        RebuildAllViewModels();
+        await _cacheStore.SaveSnapshotAsync(_snapshot);
+        await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+        {
+            Type = MutationType.UpsertActivity,
+            ActivityPayload = target
+        });
+    }
+
     public async Task SetActivityArchivedStateAsync(ActivityItem activity, bool isArchived)
     {
         activity.IsArchived = isArchived;

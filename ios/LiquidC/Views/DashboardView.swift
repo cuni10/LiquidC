@@ -115,7 +115,7 @@ struct DashboardView: View {
             }
         }
         .sheet(item: $readingActivity) { act in
-            MarkdownReaderSheet(activity: act)
+            MarkdownReaderSheet(store: store, activity: act)
         }
         .sheet(item: $editingActivity) { act in
             ActivityEditorSheet(store: store, existingActivity: act)

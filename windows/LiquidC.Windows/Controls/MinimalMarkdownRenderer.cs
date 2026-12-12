@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Markdig;
 using Markdig.Extensions.TaskLists;
 using Markdig.Syntax;
@@ -12,11 +13,12 @@ using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using Windows.UI.Text;
 using MdBlock = Markdig.Syntax.Block;
+using XamlInline = Microsoft.UI.Xaml.Documents.Inline;
 
 namespace LiquidC.Windows.Controls;
 
 /// <summary>
-/// Renderizador minimalista de Markdown (CommonMark + listas de tareas) sobre un único RichTextBlock de WinUI 3,
+/// Renderizador minimalista de Markdown (CommonMark + listas de tareas interactivas) sobre un único RichTextBlock de WinUI 3,
 /// permitiendo selección continua de todo el documento a través de títulos, listas, citas y saltos de línea.
 /// </summary>
 public static class MinimalMarkdownRenderer
@@ -25,6 +27,10 @@ public static class MinimalMarkdownRenderer
         .UseTaskLists()
         .UseAutoLinks()
         .Build();
+
+    private static readonly Regex TaskLineRegex = new(
+        @"^(\s*[-*+]\s+)\[([ xX])\](\s*.*)$",
+        RegexOptions.Compiled);
 
     private static readonly SolidColorBrush TextPrimaryBrush = new(Color.FromArgb(255, 232, 236, 244));
     private static readonly SolidColorBrush TextHeadingBrush = new(Color.FromArgb(255, 245, 247, 250));
@@ -40,9 +46,29 @@ public static class MinimalMarkdownRenderer
         return raw.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
     }
 
-    public static FrameworkElement Build(string? rawMarkdown)
+    public static string ToggleTaskAtLine(string? rawMarkdown, int lineIndex)
     {
-        string normalized = NormalizeLineEndings(rawMarkdown).Trim();
+        string normalized = NormalizeLineEndings(rawMarkdown);
+        string[] lines = normalized.Split('\n');
+        if (lineIndex < 0 || lineIndex >= lines.Length)
+        {
+            return normalized;
+        }
+
+        Match m = TaskLineRegex.Match(lines[lineIndex]);
+        if (!m.Success)
+        {
+            return normalized;
+        }
+
+        string nextMark = m.Groups[2].Value == " " ? "x" : " ";
+        lines[lineIndex] = $"{m.Groups[1].Value}[{nextMark}]{m.Groups[3].Value}";
+        return string.Join('\n', lines);
+    }
+
+    public static FrameworkElement Build(string? rawMarkdown, Action<int>? onToggleTaskLine = null)
+    {
+        string normalized = NormalizeLineEndings(rawMarkdown);
         var rtb = new RichTextBlock
         {
             FontSize = 13,
@@ -53,7 +79,7 @@ public static class MinimalMarkdownRenderer
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
 
-        if (string.IsNullOrEmpty(normalized) || normalized == "—")
+        if (string.IsNullOrWhiteSpace(normalized) || normalized.Trim() == "—")
         {
             var emptyParagraph = new Paragraph();
             emptyParagraph.Inlines.Add(new Run
@@ -66,8 +92,9 @@ public static class MinimalMarkdownRenderer
             return rtb;
         }
 
+        // Parseamos sin recortar líneas iniciales para que los índices de línea de Markdig coincidan con Split('\n').
         MarkdownDocument doc = Markdown.Parse(normalized, Pipeline);
-        RenderContainerBlocks(doc, rtb, listDepth: 0, quoteDepth: 0, listMarker: null);
+        RenderContainerBlocks(doc, rtb, listDepth: 0, quoteDepth: 0, listMarker: null, isTaskChecked: false, onToggleTaskLine);
         return rtb;
     }
 
@@ -76,13 +103,16 @@ public static class MinimalMarkdownRenderer
         RichTextBlock rtb,
         int listDepth,
         int quoteDepth,
-        Run? listMarker)
+        XamlInline? listMarker,
+        bool isTaskChecked,
+        Action<int>? onToggleTaskLine)
     {
-        Run? pendingMarker = listMarker;
+        XamlInline? pendingMarker = listMarker;
+        bool pendingChecked = isTaskChecked;
 
         foreach (MdBlock block in container)
         {
-            RenderBlock(block, rtb, listDepth, quoteDepth, ref pendingMarker);
+            RenderBlock(block, rtb, listDepth, quoteDepth, ref pendingMarker, ref pendingChecked, onToggleTaskLine);
         }
     }
 
@@ -91,30 +121,36 @@ public static class MinimalMarkdownRenderer
         RichTextBlock rtb,
         int listDepth,
         int quoteDepth,
-        ref Run? pendingMarker)
+        ref XamlInline? pendingMarker,
+        ref bool pendingChecked,
+        Action<int>? onToggleTaskLine)
     {
         switch (block)
         {
             case HeadingBlock heading:
                 RenderHeading(heading, rtb, quoteDepth, ref pendingMarker);
+                pendingChecked = false;
                 break;
 
             case ParagraphBlock paragraph:
-                RenderParagraph(paragraph, rtb, listDepth, quoteDepth, ref pendingMarker);
+                RenderParagraph(paragraph, rtb, listDepth, quoteDepth, ref pendingMarker, ref pendingChecked);
                 break;
 
             case ListBlock list:
-                RenderList(list, rtb, listDepth, quoteDepth);
+                RenderList(list, rtb, listDepth, quoteDepth, onToggleTaskLine);
                 pendingMarker = null;
+                pendingChecked = false;
                 break;
 
             case QuoteBlock quote:
-                RenderContainerBlocks(quote, rtb, listDepth, quoteDepth + 1, pendingMarker);
+                RenderContainerBlocks(quote, rtb, listDepth, quoteDepth + 1, pendingMarker, pendingChecked, onToggleTaskLine);
                 pendingMarker = null;
+                pendingChecked = false;
                 break;
 
             case CodeBlock codeBlock:
                 RenderCodeBlock(codeBlock, rtb, listDepth, quoteDepth, ref pendingMarker);
+                pendingChecked = false;
                 break;
 
             case ThematicBreakBlock:
@@ -130,12 +166,14 @@ public static class MinimalMarkdownRenderer
                 });
                 rtb.Blocks.Add(divider);
                 pendingMarker = null;
+                pendingChecked = false;
                 break;
             }
 
             case ContainerBlock nestedContainer:
-                RenderContainerBlocks(nestedContainer, rtb, listDepth, quoteDepth, pendingMarker);
+                RenderContainerBlocks(nestedContainer, rtb, listDepth, quoteDepth, pendingMarker, pendingChecked, onToggleTaskLine);
                 pendingMarker = null;
+                pendingChecked = false;
                 break;
         }
     }
@@ -144,7 +182,7 @@ public static class MinimalMarkdownRenderer
         HeadingBlock heading,
         RichTextBlock rtb,
         int quoteDepth,
-        ref Run? pendingMarker)
+        ref XamlInline? pendingMarker)
     {
         double fontSize = heading.Level switch
         {
@@ -178,7 +216,7 @@ public static class MinimalMarkdownRenderer
 
         if (heading.Inline is not null)
         {
-            AppendInlines(paragraph.Inlines, heading.Inline, isBold: true, isItalic: false);
+            AppendInlines(paragraph.Inlines, heading.Inline, isBold: true, isItalic: false, isCheckedTask: false);
         }
 
         rtb.Blocks.Add(paragraph);
@@ -189,9 +227,13 @@ public static class MinimalMarkdownRenderer
         RichTextBlock rtb,
         int listDepth,
         int quoteDepth,
-        ref Run? pendingMarker)
+        ref XamlInline? pendingMarker,
+        ref bool pendingChecked)
     {
         double leftIndent = ComputeLeftIndent(listDepth, quoteDepth);
+        bool checkedTask = pendingChecked;
+        pendingChecked = false;
+
         var paragraph = new Paragraph
         {
             Margin = new Thickness(leftIndent, 0, 0, listDepth > 0 ? 4 : 6)
@@ -211,13 +253,18 @@ public static class MinimalMarkdownRenderer
 
         if (paragraphBlock.Inline is not null)
         {
-            AppendInlines(paragraph.Inlines, paragraphBlock.Inline, isBold: false, isItalic: quoteDepth > 0);
+            AppendInlines(paragraph.Inlines, paragraphBlock.Inline, isBold: false, isItalic: quoteDepth > 0, isCheckedTask: checkedTask);
         }
 
         rtb.Blocks.Add(paragraph);
     }
 
-    private static void RenderList(ListBlock list, RichTextBlock rtb, int listDepth, int quoteDepth)
+    private static void RenderList(
+        ListBlock list,
+        RichTextBlock rtb,
+        int listDepth,
+        int quoteDepth,
+        Action<int>? onToggleTaskLine)
     {
         int index = 1;
         if (list.IsOrdered && int.TryParse(list.OrderedStart, out int startNum) && startNum > 0)
@@ -230,15 +277,40 @@ public static class MinimalMarkdownRenderer
             if (child is not ListItemBlock item) continue;
 
             TaskList? taskMark = FindLeadingTaskList(item);
-            Run marker;
+            XamlInline marker;
+            bool isChecked = false;
+
             if (taskMark is not null)
             {
-                marker = new Run
+                isChecked = taskMark.Checked;
+                int taskLine = taskMark.Line >= 0 ? taskMark.Line : item.Line;
+                SolidColorBrush markerBrush = isChecked ? NeonAccentBrush : TextMutedBrush;
+                string symbol = isChecked ? "☑  " : "☐  ";
+
+                if (onToggleTaskLine is not null)
                 {
-                    Text = taskMark.Checked ? "☑  " : "☐  ",
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = taskMark.Checked ? NeonAccentBrush : TextMutedBrush
-                };
+                    var link = new Hyperlink
+                    {
+                        UnderlineStyle = UnderlineStyle.None,
+                        Foreground = markerBrush
+                    };
+                    link.Inlines.Add(new Run
+                    {
+                        Text = symbol,
+                        FontWeight = FontWeights.SemiBold
+                    });
+                    link.Click += (_, _) => onToggleTaskLine(taskLine);
+                    marker = link;
+                }
+                else
+                {
+                    marker = new Run
+                    {
+                        Text = symbol,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = markerBrush
+                    };
+                }
             }
             else
             {
@@ -250,7 +322,7 @@ public static class MinimalMarkdownRenderer
                 };
             }
 
-            RenderContainerBlocks(item, rtb, listDepth + 1, quoteDepth, marker);
+            RenderContainerBlocks(item, rtb, listDepth + 1, quoteDepth, marker, isChecked, onToggleTaskLine);
             index++;
         }
     }
@@ -260,7 +332,7 @@ public static class MinimalMarkdownRenderer
         RichTextBlock rtb,
         int listDepth,
         int quoteDepth,
-        ref Run? pendingMarker)
+        ref XamlInline? pendingMarker)
     {
         var paragraph = new Paragraph
         {
@@ -322,7 +394,8 @@ public static class MinimalMarkdownRenderer
         InlineCollection target,
         ContainerInline container,
         bool isBold,
-        bool isItalic)
+        bool isItalic,
+        bool isCheckedTask)
     {
         bool skipNextLeadingSpace = false;
 
@@ -344,7 +417,7 @@ public static class MinimalMarkdownRenderer
                     }
                     if (text.Length > 0)
                     {
-                        target.Add(CreateRun(text, isBold, isItalic));
+                        target.Add(CreateRun(text, isBold, isItalic, isCheckedTask));
                     }
                     break;
                 }
@@ -357,7 +430,7 @@ public static class MinimalMarkdownRenderer
                     }
                     else
                     {
-                        target.Add(CreateRun(" ", isBold, isItalic));
+                        target.Add(CreateRun(" ", isBold, isItalic, isCheckedTask));
                     }
                     break;
 
@@ -366,7 +439,7 @@ public static class MinimalMarkdownRenderer
                     skipNextLeadingSpace = false;
                     bool bold = isBold || emphasis.DelimiterCount >= 2;
                     bool italic = isItalic || emphasis.DelimiterCount == 1;
-                    AppendInlines(target, emphasis, bold, italic);
+                    AppendInlines(target, emphasis, bold, italic, isCheckedTask);
                     break;
                 }
 
@@ -376,18 +449,21 @@ public static class MinimalMarkdownRenderer
                     {
                         Text = code.Content,
                         FontFamily = MonoFont,
-                        Foreground = InlineCodeBrush
+                        Foreground = isCheckedTask ? TextMutedBrush : InlineCodeBrush,
+                        TextDecorations = isCheckedTask
+                            ? global::Windows.UI.Text.TextDecorations.Strikethrough
+                            : global::Windows.UI.Text.TextDecorations.None
                     });
                     break;
 
                 case LinkInline link:
                     skipNextLeadingSpace = false;
-                    AppendLink(target, link, isBold, isItalic);
+                    AppendLink(target, link, isBold, isItalic, isCheckedTask);
                     break;
 
                 case AutolinkInline autolink:
                     skipNextLeadingSpace = false;
-                    AddHyperlinkOrRun(target, autolink.Url, autolink.Url, isBold, isItalic);
+                    AddHyperlinkOrRun(target, autolink.Url, autolink.Url, isBold, isItalic, isCheckedTask);
                     break;
 
                 case HtmlEntityInline entity:
@@ -395,26 +471,26 @@ public static class MinimalMarkdownRenderer
                     string decoded = WebUtility.HtmlDecode(entity.Transcoded.ToString());
                     if (!string.IsNullOrEmpty(decoded))
                     {
-                        target.Add(CreateRun(decoded, isBold, isItalic));
+                        target.Add(CreateRun(decoded, isBold, isItalic, isCheckedTask));
                     }
                     break;
 
                 case ContainerInline nested:
                     skipNextLeadingSpace = false;
-                    AppendInlines(target, nested, isBold, isItalic);
+                    AppendInlines(target, nested, isBold, isItalic, isCheckedTask);
                     break;
             }
         }
     }
 
-    private static void AppendLink(InlineCollection target, LinkInline link, bool isBold, bool isItalic)
+    private static void AppendLink(InlineCollection target, LinkInline link, bool isBold, bool isItalic, bool isCheckedTask)
     {
         string label = CollectPlainText(link);
         if (string.IsNullOrWhiteSpace(label))
         {
             label = link.Url ?? string.Empty;
         }
-        AddHyperlinkOrRun(target, label, link.Url, isBold, isItalic);
+        AddHyperlinkOrRun(target, label, link.Url, isBold, isItalic, isCheckedTask);
     }
 
     private static void AddHyperlinkOrRun(
@@ -422,7 +498,8 @@ public static class MinimalMarkdownRenderer
         string label,
         string? url,
         bool isBold,
-        bool isItalic)
+        bool isItalic,
+        bool isCheckedTask)
     {
         if (!string.IsNullOrWhiteSpace(url)
             && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
@@ -433,12 +510,12 @@ public static class MinimalMarkdownRenderer
                 NavigateUri = uri,
                 Foreground = NeonAccentBrush
             };
-            hyperlink.Inlines.Add(CreateRun(label, isBold, isItalic));
+            hyperlink.Inlines.Add(CreateRun(label, isBold, isItalic, isCheckedTask));
             target.Add(hyperlink);
             return;
         }
 
-        target.Add(CreateRun(label, isBold, isItalic));
+        target.Add(CreateRun(label, isBold, isItalic, isCheckedTask));
     }
 
     private static string CollectPlainText(ContainerInline container)
@@ -462,10 +539,15 @@ public static class MinimalMarkdownRenderer
         return sb.ToString();
     }
 
-    private static Run CreateRun(string text, bool isBold, bool isItalic)
+    private static Run CreateRun(string text, bool isBold, bool isItalic, bool isCheckedTask)
     {
         var run = new Run { Text = text };
-        if (isBold)
+        if (isCheckedTask)
+        {
+            run.Foreground = TextMutedBrush;
+            run.TextDecorations = global::Windows.UI.Text.TextDecorations.Strikethrough;
+        }
+        else if (isBold)
         {
             run.FontWeight = FontWeights.SemiBold;
             run.Foreground = TextHeadingBrush;
