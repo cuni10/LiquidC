@@ -436,7 +436,7 @@
                     Grid.ColumnSpan="3"
                     VerticalAlignment="Top"
                     Height="122"
-                    Margin="0"
+                    Margin="0,-2,0,0"
                     IsHitTestVisible="False"
                     Canvas.ZIndex="1" />
 
@@ -561,11 +561,12 @@
 
                 <Grid x:Name="InspectorScrollClipHost" UseLayoutRounding="False">
                     <ScrollViewer x:Name="InspectorScrollViewer"
+                                  Margin="0,2,0,0"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   SizeChanged="OnInspectorScrollMetricsChanged">
                         <StackPanel x:Name="InspectorBodyContent"
-                                    Padding="20,76,20,56"
+                                    Padding="20,78,20,56"
                                     Spacing="12"
                                     SizeChanged="OnInspectorScrollMetricsChanged">
                             <ContentControl x:Name="InspectorMarkdownHost"
@@ -586,12 +587,13 @@
 
                     <Border x:Name="InspectorTopEdgeBlurHost"
                             VerticalAlignment="Top"
-                            Height="116"
+                            Height="74"
+                            Margin="-1,-2,-1,0"
                             IsHitTestVisible="False" />
 
                     <Border x:Name="InspectorBottomEdgeBlurHost"
                             VerticalAlignment="Bottom"
-                            Height="92"
+                            Height="56"
                             IsHitTestVisible="False" />
                 </Grid>
 
@@ -713,6 +715,7 @@
                 <!-- Contenido scrollable + desenfoque extendido en todo el ancho del panel recortado a CornerRadius=24 -->
                 <Grid x:Name="ModalScrollClipHost" UseLayoutRounding="False">
                     <ScrollViewer x:Name="ModalBodyScrollViewer"
+                                  Margin="0,2,0,0"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   MaxHeight="620"
@@ -720,20 +723,14 @@
                         <ContentControl x:Name="ModalBodyHost"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch"
-                                        Padding="22,74,20,72"
+                                        Padding="22,78,20,76"
                                         SizeChanged="OnModalBodyScrollMetricsChanged" />
                     </ScrollViewer>
 
                     <Border x:Name="ModalTopEdgeBlurHost"
                             VerticalAlignment="Top"
-                            Height="116"
-                            Margin="0"
-                            IsHitTestVisible="False" />
-
-                    <Border x:Name="ModalBottomEdgeBlurHost"
-                            VerticalAlignment="Bottom"
-                            Height="108"
-                            Margin="0"
+                            Height="74"
+                            Margin="-1,-2,-1,0"
                             IsHitTestVisible="False" />
                 </Grid>
 

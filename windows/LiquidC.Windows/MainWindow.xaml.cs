@@ -201,7 +201,6 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachRoundedClip(ModalScrollClipHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(ModalCloseGlassHost, diagName: "ModalCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
         LiquidGlassSurface.AttachModalScrollEdge(ModalTopEdgeBlurHost, fromTop: true);
-        LiquidGlassSurface.AttachModalScrollEdge(ModalBottomEdgeBlurHost, fromTop: false);
         LiquidGlassSurface.AttachModalGlass(LoginCardGlassHost, cornerRadius: 24.0f);
         LiquidGlassSurface.AttachModalActionPillGlass(LoginConnectGlassHost, cornerRadius: 12.0f);
         LiquidGlassSurface.FlushDiagnosticLog();
@@ -1710,7 +1709,6 @@ public sealed partial class MainWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         ModalTopEdgeBlurHost.Visibility = edgeVis;
-        ModalBottomEdgeBlurHost.Visibility = edgeVis;
     }
 
     private static Grid CreateFloatingGlassPillButton(string text, bool isPrimary, Action onClick, bool isDanger = false)
@@ -1764,7 +1762,6 @@ public sealed partial class MainWindow : Window
         var box = new TextBox
         {
             PlaceholderText = placeholder,
-            Text = initialText,
             CornerRadius = new CornerRadius(12),
             Background = new SolidColorBrush(ColorHelper.FromArgb(88, 13, 14, 18)),
             BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(34, 255, 255, 255)),
@@ -1777,10 +1774,12 @@ public sealed partial class MainWindow : Window
         {
             box.AcceptsReturn = true;
             box.TextWrapping = TextWrapping.Wrap;
-            box.MinHeight = 156;
-            box.MaxHeight = 250;
+            box.Height = 230;
+            box.VerticalContentAlignment = VerticalAlignment.Top;
             ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         }
+        // WinUI 3 trunca el texto en el primer salto de línea si se asigna Text antes de AcceptsReturn = true.
+        box.Text = initialText;
         return box;
     }
 

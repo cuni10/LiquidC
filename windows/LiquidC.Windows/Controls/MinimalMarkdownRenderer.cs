@@ -16,8 +16,8 @@ using MdBlock = Markdig.Syntax.Block;
 namespace LiquidC.Windows.Controls;
 
 /// <summary>
-/// Renderizador minimalista de Markdown (CommonMark + listas de tareas) sobre controles nativos WinUI 3.
-/// Diseñado para integrarse limpiamente en superficies Liquid Glass oscuras sin WebView ni sobrecarga visual.
+/// Renderizador minimalista de Markdown (CommonMark + listas de tareas) sobre un único RichTextBlock de WinUI 3,
+/// permitiendo selección continua de todo el documento a través de títulos, listas, citas y saltos de línea.
 /// </summary>
 public static class MinimalMarkdownRenderer
 {
@@ -31,15 +31,7 @@ public static class MinimalMarkdownRenderer
     private static readonly SolidColorBrush TextMutedBrush = new(Color.FromArgb(255, 148, 153, 166));
     private static readonly SolidColorBrush NeonAccentBrush = new(Color.FromArgb(255, 184, 245, 0));
     private static readonly SolidColorBrush InlineCodeBrush = new(Color.FromArgb(255, 214, 255, 112));
-    private static readonly SolidColorBrush QuoteBgBrush = new(Color.FromArgb(44, 255, 255, 255));
-    private static readonly SolidColorBrush QuoteBarBrush = new(Color.FromArgb(200, 184, 245, 0));
-    private static readonly SolidColorBrush CodeBlockBgBrush = new(Color.FromArgb(72, 10, 12, 17));
-    private static readonly SolidColorBrush BorderSubtleBrush = new(Color.FromArgb(30, 255, 255, 255));
-    private static readonly SolidColorBrush DividerBrush = new(Color.FromArgb(36, 255, 255, 255));
-    private static readonly SolidColorBrush TaskBoxUncheckedBgBrush = new(Color.FromArgb(24, 255, 255, 255));
-    private static readonly SolidColorBrush TaskBoxUncheckedBorderBrush = new(Color.FromArgb(90, 255, 255, 255));
-    private static readonly SolidColorBrush TaskBoxCheckedBgBrush = new(Color.FromArgb(52, 184, 245, 0));
-    private static readonly SolidColorBrush TaskBoxCheckedBorderBrush = new(Color.FromArgb(180, 184, 245, 0));
+    private static readonly SolidColorBrush DividerBrush = new(Color.FromArgb(64, 255, 255, 255));
     private static readonly FontFamily MonoFont = new("Consolas");
 
     public static string NormalizeLineEndings(string? raw)
@@ -51,81 +43,108 @@ public static class MinimalMarkdownRenderer
     public static FrameworkElement Build(string? rawMarkdown)
     {
         string normalized = NormalizeLineEndings(rawMarkdown).Trim();
-        var root = new StackPanel
+        var rtb = new RichTextBlock
         {
-            Spacing = 9,
+            FontSize = 13,
+            LineHeight = 20,
+            Foreground = TextPrimaryBrush,
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
 
         if (string.IsNullOrEmpty(normalized) || normalized == "—")
         {
-            root.Children.Add(new TextBlock
+            var emptyParagraph = new Paragraph();
+            emptyParagraph.Inlines.Add(new Run
             {
                 Text = "Sin notas en Markdown para esta actividad.",
                 FontSize = 12.5,
-                Foreground = TextMutedBrush,
-                TextWrapping = TextWrapping.Wrap
+                Foreground = TextMutedBrush
             });
-            return root;
+            rtb.Blocks.Add(emptyParagraph);
+            return rtb;
         }
 
         MarkdownDocument doc = Markdown.Parse(normalized, Pipeline);
-        RenderContainerBlocks(doc, root.Children, isTopLevel: true);
-        return root;
+        RenderContainerBlocks(doc, rtb, listDepth: 0, quoteDepth: 0, listMarker: null);
+        return rtb;
     }
 
-    private static void RenderContainerBlocks(ContainerBlock container, UIElementCollection target, bool isTopLevel)
+    private static void RenderContainerBlocks(
+        ContainerBlock container,
+        RichTextBlock rtb,
+        int listDepth,
+        int quoteDepth,
+        Run? listMarker)
     {
+        Run? pendingMarker = listMarker;
+
         foreach (MdBlock block in container)
         {
-            UIElement? rendered = RenderBlock(block, isTopLevel);
-            if (rendered is not null)
-            {
-                target.Add(rendered);
-            }
+            RenderBlock(block, rtb, listDepth, quoteDepth, ref pendingMarker);
         }
     }
 
-    private static UIElement? RenderBlock(MdBlock block, bool isTopLevel)
+    private static void RenderBlock(
+        MdBlock block,
+        RichTextBlock rtb,
+        int listDepth,
+        int quoteDepth,
+        ref Run? pendingMarker)
     {
         switch (block)
         {
             case HeadingBlock heading:
-                return RenderHeading(heading, isTopLevel);
+                RenderHeading(heading, rtb, quoteDepth, ref pendingMarker);
+                break;
 
             case ParagraphBlock paragraph:
-                return RenderRichParagraph(paragraph.Inline, fontSize: 13, lineHeight: 20, foreground: TextPrimaryBrush);
+                RenderParagraph(paragraph, rtb, listDepth, quoteDepth, ref pendingMarker);
+                break;
 
             case ListBlock list:
-                return RenderList(list);
+                RenderList(list, rtb, listDepth, quoteDepth);
+                pendingMarker = null;
+                break;
 
             case QuoteBlock quote:
-                return RenderQuote(quote);
+                RenderContainerBlocks(quote, rtb, listDepth, quoteDepth + 1, pendingMarker);
+                pendingMarker = null;
+                break;
 
             case CodeBlock codeBlock:
-                return RenderCodeBlock(codeBlock);
+                RenderCodeBlock(codeBlock, rtb, listDepth, quoteDepth, ref pendingMarker);
+                break;
 
             case ThematicBreakBlock:
-                return new Border
-                {
-                    Height = 1,
-                    Margin = new Thickness(0, 4, 0, 4),
-                    Background = DividerBrush
-                };
-
-            case ContainerBlock nestedContainer:
             {
-                var stack = new StackPanel { Spacing = 6 };
-                RenderContainerBlocks(nestedContainer, stack.Children, isTopLevel: false);
-                return stack;
+                var divider = new Paragraph
+                {
+                    Margin = new Thickness(ComputeLeftIndent(listDepth, quoteDepth), 4, 0, 8)
+                };
+                divider.Inlines.Add(new Run
+                {
+                    Text = "────────────────────────",
+                    Foreground = DividerBrush
+                });
+                rtb.Blocks.Add(divider);
+                pendingMarker = null;
+                break;
             }
 
-            default:
-                return null;
+            case ContainerBlock nestedContainer:
+                RenderContainerBlocks(nestedContainer, rtb, listDepth, quoteDepth, pendingMarker);
+                pendingMarker = null;
+                break;
         }
     }
 
-    private static UIElement RenderHeading(HeadingBlock heading, bool isTopLevel)
+    private static void RenderHeading(
+        HeadingBlock heading,
+        RichTextBlock rtb,
+        int quoteDepth,
+        ref Run? pendingMarker)
     {
         double fontSize = heading.Level switch
         {
@@ -136,16 +155,70 @@ public static class MinimalMarkdownRenderer
         };
         SolidColorBrush color = heading.Level == 2 ? NeonAccentBrush : TextHeadingBrush;
 
-        RichTextBlock rtb = RenderRichParagraph(heading.Inline, fontSize, lineHeight: fontSize + 6.5, color, FontWeights.Bold);
-        rtb.Margin = isTopLevel && heading.Level <= 2
-            ? new Thickness(0, 4, 0, 1)
-            : new Thickness(0, 2, 0, 0);
-        return rtb;
+        var paragraph = new Paragraph
+        {
+            FontSize = fontSize,
+            LineHeight = fontSize + 6.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = color,
+            Margin = new Thickness(ComputeLeftIndent(0, quoteDepth), rtb.Blocks.Count == 0 ? 0 : 10, 0, 4)
+        };
+
+        if (pendingMarker is not null)
+        {
+            paragraph.TextIndent = -14;
+            paragraph.Inlines.Add(pendingMarker);
+            pendingMarker = null;
+        }
+
+        if (quoteDepth > 0)
+        {
+            paragraph.Inlines.Add(CreateQuoteBarRun());
+        }
+
+        if (heading.Inline is not null)
+        {
+            AppendInlines(paragraph.Inlines, heading.Inline, isBold: true, isItalic: false);
+        }
+
+        rtb.Blocks.Add(paragraph);
     }
 
-    private static UIElement RenderList(ListBlock list)
+    private static void RenderParagraph(
+        ParagraphBlock paragraphBlock,
+        RichTextBlock rtb,
+        int listDepth,
+        int quoteDepth,
+        ref Run? pendingMarker)
     {
-        var stack = new StackPanel { Spacing = 6 };
+        double leftIndent = ComputeLeftIndent(listDepth, quoteDepth);
+        var paragraph = new Paragraph
+        {
+            Margin = new Thickness(leftIndent, 0, 0, listDepth > 0 ? 4 : 6)
+        };
+
+        if (pendingMarker is not null)
+        {
+            paragraph.TextIndent = -14;
+            paragraph.Inlines.Add(pendingMarker);
+            pendingMarker = null;
+        }
+
+        if (quoteDepth > 0)
+        {
+            paragraph.Inlines.Add(CreateQuoteBarRun());
+        }
+
+        if (paragraphBlock.Inline is not null)
+        {
+            AppendInlines(paragraph.Inlines, paragraphBlock.Inline, isBold: false, isItalic: quoteDepth > 0);
+        }
+
+        rtb.Blocks.Add(paragraph);
+    }
+
+    private static void RenderList(ListBlock list, RichTextBlock rtb, int listDepth, int quoteDepth)
+    {
         int index = 1;
         if (list.IsOrdered && int.TryParse(list.OrderedStart, out int startNum) && startNum > 0)
         {
@@ -157,43 +230,84 @@ public static class MinimalMarkdownRenderer
             if (child is not ListItemBlock item) continue;
 
             TaskList? taskMark = FindLeadingTaskList(item);
-            var row = new Grid { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            FrameworkElement marker;
+            Run marker;
             if (taskMark is not null)
             {
-                marker = CreateTaskMarker(taskMark.Checked);
+                marker = new Run
+                {
+                    Text = taskMark.Checked ? "☑  " : "☐  ",
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = taskMark.Checked ? NeonAccentBrush : TextMutedBrush
+                };
             }
             else
             {
-                marker = new TextBlock
+                marker = new Run
                 {
-                    Text = list.IsOrdered ? $"{index}." : "•",
-                    FontSize = 13,
-                    LineHeight = 20,
+                    Text = list.IsOrdered ? $"{index}. " : "•  ",
                     FontWeight = list.IsOrdered ? FontWeights.SemiBold : FontWeights.Bold,
-                    Foreground = NeonAccentBrush,
-                    MinWidth = list.IsOrdered ? 18 : 10,
-                    VerticalAlignment = VerticalAlignment.Top
+                    Foreground = NeonAccentBrush
                 };
             }
 
-            var contentStack = new StackPanel { Spacing = 5 };
-            RenderContainerBlocks(item, contentStack.Children, isTopLevel: false);
-
-            Grid.SetColumn(marker, 0);
-            Grid.SetColumn(contentStack, 1);
-            row.Children.Add(marker);
-            row.Children.Add(contentStack);
-            stack.Children.Add(row);
-
+            RenderContainerBlocks(item, rtb, listDepth + 1, quoteDepth, marker);
             index++;
         }
-
-        return stack;
     }
+
+    private static void RenderCodeBlock(
+        CodeBlock codeBlock,
+        RichTextBlock rtb,
+        int listDepth,
+        int quoteDepth,
+        ref Run? pendingMarker)
+    {
+        var paragraph = new Paragraph
+        {
+            FontFamily = MonoFont,
+            FontSize = 12,
+            LineHeight = 18,
+            Foreground = InlineCodeBrush,
+            Margin = new Thickness(ComputeLeftIndent(listDepth, quoteDepth) + 10, 2, 0, 8)
+        };
+
+        if (pendingMarker is not null)
+        {
+            paragraph.TextIndent = -14;
+            paragraph.Inlines.Add(pendingMarker);
+            pendingMarker = null;
+        }
+
+        var lines = codeBlock.Lines;
+        int lineCount = lines.Count;
+        while (lineCount > 0 && string.IsNullOrEmpty(lines.Lines[lineCount - 1].Slice.ToString()))
+        {
+            lineCount--;
+        }
+
+        for (int i = 0; i < lineCount; i++)
+        {
+            if (i > 0) paragraph.Inlines.Add(new LineBreak());
+            paragraph.Inlines.Add(new Run { Text = lines.Lines[i].Slice.ToString() });
+        }
+
+        rtb.Blocks.Add(paragraph);
+    }
+
+    private static double ComputeLeftIndent(int listDepth, int quoteDepth)
+    {
+        double listIndent = listDepth > 0 ? 16 + (listDepth - 1) * 14 : 0;
+        double quoteIndent = quoteDepth * 12;
+        return listIndent + quoteIndent;
+    }
+
+    private static Run CreateQuoteBarRun()
+        => new()
+        {
+            Text = "▎ ",
+            FontWeight = FontWeights.Bold,
+            Foreground = NeonAccentBrush
+        };
 
     private static TaskList? FindLeadingTaskList(ListItemBlock item)
     {
@@ -202,106 +316,6 @@ public static class MinimalMarkdownRenderer
             return tl;
         }
         return null;
-    }
-
-    private static Border CreateTaskMarker(bool isChecked)
-        => new()
-        {
-            Width = 15,
-            Height = 15,
-            Margin = new Thickness(0, 3, 0, 0),
-            CornerRadius = new CornerRadius(5),
-            VerticalAlignment = VerticalAlignment.Top,
-            Background = isChecked ? TaskBoxCheckedBgBrush : TaskBoxUncheckedBgBrush,
-            BorderBrush = isChecked ? TaskBoxCheckedBorderBrush : TaskBoxUncheckedBorderBrush,
-            BorderThickness = new Thickness(1),
-            Child = isChecked
-                ? new TextBlock
-                {
-                    Text = "✓",
-                    FontSize = 10,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = NeonAccentBrush,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
-                : null
-        };
-
-    private static UIElement RenderQuote(QuoteBlock quote)
-    {
-        var inner = new StackPanel { Spacing = 5 };
-        RenderContainerBlocks(quote, inner.Children, isTopLevel: false);
-
-        return new Border
-        {
-            CornerRadius = new CornerRadius(10),
-            Background = QuoteBgBrush,
-            BorderBrush = QuoteBarBrush,
-            BorderThickness = new Thickness(3, 0, 0, 0),
-            Padding = new Thickness(11, 8, 11, 8),
-            Child = inner
-        };
-    }
-
-    private static UIElement RenderCodeBlock(CodeBlock codeBlock)
-    {
-        var sb = new StringBuilder();
-        var lines = codeBlock.Lines;
-        for (int i = 0; i < lines.Count; i++)
-        {
-            string line = lines.Lines[i].Slice.ToString();
-            if (i > 0) sb.Append('\n');
-            sb.Append(line);
-        }
-
-        return new Border
-        {
-            CornerRadius = new CornerRadius(10),
-            Background = CodeBlockBgBrush,
-            BorderBrush = BorderSubtleBrush,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(11, 8, 11, 8),
-            Child = new TextBlock
-            {
-                Text = sb.ToString().TrimEnd('\n'),
-                FontFamily = MonoFont,
-                FontSize = 12,
-                LineHeight = 18,
-                Foreground = InlineCodeBrush,
-                TextWrapping = TextWrapping.Wrap,
-                IsTextSelectionEnabled = true
-            }
-        };
-    }
-
-    private static RichTextBlock RenderRichParagraph(
-        ContainerInline? containerInline,
-        double fontSize,
-        double lineHeight,
-        SolidColorBrush foreground,
-        FontWeight? baseWeight = null)
-    {
-        var paragraph = new Paragraph();
-        if (containerInline is not null)
-        {
-            AppendInlines(paragraph.Inlines, containerInline, isBold: false, isItalic: false);
-        }
-
-        var rtb = new RichTextBlock
-        {
-            FontSize = fontSize,
-            LineHeight = lineHeight,
-            Foreground = foreground,
-            TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true
-        };
-        if (baseWeight is not null)
-        {
-            rtb.FontWeight = baseWeight.Value;
-        }
-        rtb.Blocks.Add(paragraph);
-        return rtb;
     }
 
     private static void AppendInlines(

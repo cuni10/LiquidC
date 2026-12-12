@@ -52,11 +52,11 @@ public static class LiquidGlassSurface
             diagName: fromTop ? "ModalTopEdge" : "ModalBottomEdge",
             blurAmount: 18.0f,
             saturationBoost: 1.35f,
-            tintAlpha: (byte)(fromTop ? 156 : 132),
+            tintAlpha: (byte)(fromTop ? 148 : 120),
             r: 16,
             g: 18,
             b: 24,
-            plateauFraction: fromTop ? 0.56f : 0.36f);
+            plateauFraction: fromTop ? 0.62f : 0.36f);
 
     /// <summary>
     /// Recorta cualquier contenedor XAML a las esquinas redondeadas indicadas usando Composition GPU.
