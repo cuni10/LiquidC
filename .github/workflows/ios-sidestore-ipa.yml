@@ -80,3 +80,17 @@ jobs:
           else
             gh release create latest ios/LiquidC.ipa --target "${{ github.sha }}" --title "LiquidC Latest" --notes "Compilación automática directa de LiquidC.ipa para iOS 26 (SideStore)." --latest
           fi
+
+      - name: Publish LiquidC.ipa to Fixed Branch (builds) for 1-Step API Download
+        run: |
+          BUILD_TMP=$(mktemp -d)
+          cp ios/LiquidC.ipa "$BUILD_TMP/LiquidC.ipa"
+          cd "$BUILD_TMP"
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b builds
+          git add LiquidC.ipa
+          git commit -m "build: update LiquidC.ipa (${{ github.sha }})"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin builds
