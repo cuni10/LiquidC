@@ -6,13 +6,14 @@ Thumbs.db
 *.suo
 *.user
 
-# .NET / WinUI 3
+# Build Outputs
 windows/**/bin/
 windows/**/obj/
 windows/**/Publish/
 windows/**/*.aps
 *.nupkg
 dist/
+release/
 
 # iOS / Xcode / XcodeGen
 ios/*.xcodeproj/project.xcworkspace/

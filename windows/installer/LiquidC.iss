@@ -3,7 +3,7 @@
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "LiquidC"
 #define MyAppExeName "LiquidC.Windows.exe"
-#define SourceDir "..\..\dist\windows\portable\LiquidC"
+#define SourceDir "..\..\release\windows\portable\LiquidC"
 
 [Setup]
 AppId={{8D4F61C7-4A28-4F92-9A51-7F63A2E9E110}
@@ -14,7 +14,7 @@ DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 PrivilegesRequired=lowest
-OutputDir=..\..\dist\windows\installer
+OutputDir=..\..\release\windows\installer
 OutputBaseFilename=LiquidC-Setup-x64
 SetupIconFile=..\..\assets\icons\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
