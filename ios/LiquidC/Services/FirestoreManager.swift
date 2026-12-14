@@ -645,6 +645,33 @@ final class FirestoreManager: ObservableObject {
         enqueueStructuralMutation(PendingStructuralMutation(kind: .upsertCategory, categoryPayload: updated))
     }
 
+    func setCategoryArchived(_ categoryId: String, isArchived: Bool) {
+        guard let idx = categories.firstIndex(where: { $0.id == categoryId }) else { return }
+        guard categories[idx].isArchived != isArchived else { return }
+
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
+        categories[idx].isArchived = isArchived
+        let target = categories[idx]
+
+        if isArchived {
+            if activeCategoryFilterId == categoryId {
+                activeCategoryFilterId = nil
+            }
+            if var currentBarIds = config.sidebarCategoryIds ?? bottomBarCategoryIds,
+               currentBarIds.contains(categoryId) {
+                currentBarIds.removeAll { $0 == categoryId }
+                bottomBarCategoryIds = currentBarIds
+                config.sidebarCategoryIds = currentBarIds
+                UserDefaults.standard.set(currentBarIds, forKey: bottomBarIdsKey)
+                enqueueStructuralMutation(PendingStructuralMutation(kind: .updateConfig, configPayload: config), flushImmediately: false)
+            }
+        }
+
+        saveLocalSnapshot()
+        enqueueStructuralMutation(PendingStructuralMutation(kind: .upsertCategory, categoryPayload: target))
+    }
+
     func moveCategory(fromId: String, toId: String) {
         guard fromId != toId else { return }
         var ordered = activeCategories

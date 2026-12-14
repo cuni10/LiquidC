@@ -7,6 +7,7 @@ struct AuthSettingsSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var categoryPendingArchive: CategoryItem? = nil
 
     var body: some View {
         NavigationStack {
@@ -102,6 +103,20 @@ struct AuthSettingsSheet: View {
                                             )
                                             .labelsHidden()
                                             .tint(Color.neonLime)
+
+                                            Button {
+                                                UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                                                categoryPendingArchive = cat
+                                            } label: {
+                                                Image(systemName: "trash")
+                                                    .font(.system(size: 12.5, weight: .semibold))
+                                                    .foregroundStyle(Color.red)
+                                                    .frame(width: 30, height: 30)
+                                                    .background(Color.red.opacity(0.14), in: Circle())
+                                                    .overlay(Circle().strokeBorder(Color.red.opacity(0.28), lineWidth: 1))
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityLabel("Archivar \(cat.name)")
                                         }
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 8)
@@ -189,6 +204,24 @@ struct AuthSettingsSheet: View {
                         wallpaperStore.saveWallpaperData(data)
                     }
                 }
+            }
+            .alert(
+                "Archivar categoría",
+                isPresented: Binding(
+                    get: { categoryPendingArchive != nil },
+                    set: { if !$0 { categoryPendingArchive = nil } }
+                ),
+                presenting: categoryPendingArchive
+            ) { cat in
+                Button("Archivar", role: .destructive) {
+                    store.setCategoryArchived(cat.id, isArchived: true)
+                    categoryPendingArchive = nil
+                }
+                Button("Cancelar", role: .cancel) {
+                    categoryPendingArchive = nil
+                }
+            } message: { cat in
+                Text("Se ocultará \"\(cat.name)\" del panel y la barra. Tu historial de actividad se mantiene intacto.")
             }
         }
         .preferredColorScheme(.dark)

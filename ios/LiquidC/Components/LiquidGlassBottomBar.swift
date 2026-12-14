@@ -70,7 +70,7 @@ struct LiquidGlassBottomBar: View {
             .opacity(isCompact ? 0.90 : 1.0)
             .padding(.horizontal, 16)
             .padding(.top, 4)
-            .padding(.bottom, 0)
+            .padding(.bottom, isCompact ? 1 : 4)
             .animation(.spring(response: 0.32, dampingFraction: 0.82), value: isCompact)
         }
     }

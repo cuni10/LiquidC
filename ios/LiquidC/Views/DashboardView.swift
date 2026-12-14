@@ -1,6 +1,17 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor
+private final class ScrollDirectionTracker {
+    var lastY: CGFloat = 0
+    var lastToggleTime: TimeInterval = 0
+}
+
+private struct ScrollBarMetrics: Equatable, Sendable {
+    let offsetY: CGFloat
+    let maxOffsetY: CGFloat
+}
+
 struct DashboardView: View {
     @StateObject private var store = FirestoreManager()
     @StateObject private var wallpaperStore = LocalWallpaperStore()
@@ -12,7 +23,7 @@ struct DashboardView: View {
     @State private var preselectedCategoryIdForNew: String? = nil
     @State private var isShowingSettings = false
     @State private var isBottomBarCompact = false
-    @State private var lastScrollOffsetY: CGFloat = 0
+    @State private var scrollTracker = ScrollDirectionTracker()
     @State private var inspectedHistoryDate: Date?
     @State private var isShowingHistoryAlert = false
 
@@ -81,34 +92,70 @@ struct DashboardView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, 96)
                 }
-                .onScrollGeometryChange(for: CGFloat.self) { geo in
-                    geo.contentOffset.y + geo.contentInsets.top
-                } action: { _, newY in
-                    let clampedY = max(0, newY)
-                    let delta = clampedY - lastScrollOffsetY
-                    if clampedY <= 12 {
+                .onScrollGeometryChange(for: ScrollBarMetrics.self) { geo in
+                    let rawY = (geo.contentOffset.y + geo.contentInsets.top).rounded()
+                    let scrollableHeight = max(
+                        0,
+                        (geo.contentSize.height - geo.containerSize.height + geo.contentInsets.top + geo.contentInsets.bottom).rounded()
+                    )
+                    return ScrollBarMetrics(offsetY: rawY, maxOffsetY: scrollableHeight)
+                } action: { _, metrics in
+                    if metrics.maxOffsetY < 60 {
                         if isBottomBarCompact {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 isBottomBarCompact = false
                             }
                         }
-                        lastScrollOffsetY = clampedY
-                    } else if delta > 10 {
-                        if !isBottomBarCompact {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        scrollTracker.lastY = 0
+                        return
+                    }
+
+                    if metrics.offsetY <= 0 {
+                        if isBottomBarCompact {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                                isBottomBarCompact = false
+                            }
+                        }
+                        scrollTracker.lastY = 0
+                        return
+                    }
+
+                    if metrics.offsetY >= metrics.maxOffsetY {
+                        scrollTracker.lastY = metrics.maxOffsetY
+                        return
+                    }
+
+                    let delta = metrics.offsetY - scrollTracker.lastY
+                    let now = Date().timeIntervalSinceReferenceDate
+
+                    if metrics.offsetY <= 18 {
+                        if isBottomBarCompact {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                                isBottomBarCompact = false
+                            }
+                            scrollTracker.lastToggleTime = now
+                        }
+                        scrollTracker.lastY = metrics.offsetY
+                    } else if delta > 16 && metrics.offsetY > 40 {
+                        if !isBottomBarCompact && (now - scrollTracker.lastToggleTime) > 0.16 {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 isBottomBarCompact = true
                             }
+                            scrollTracker.lastToggleTime = now
                         }
-                        lastScrollOffsetY = clampedY
-                    } else if delta < -10 {
-                        if isBottomBarCompact {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        scrollTracker.lastY = metrics.offsetY
+                    } else if delta < -16 {
+                        if isBottomBarCompact && (now - scrollTracker.lastToggleTime) > 0.16 {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 isBottomBarCompact = false
                             }
+                            scrollTracker.lastToggleTime = now
                         }
-                        lastScrollOffsetY = clampedY
+                        scrollTracker.lastY = metrics.offsetY
+                    } else if (!isBottomBarCompact && delta < 0) || (isBottomBarCompact && delta > 0) {
+                        scrollTracker.lastY = metrics.offsetY
                     }
                 }
                 .onDrop(of: [.text], isTargeted: nil) { _ in
@@ -125,7 +172,7 @@ struct DashboardView: View {
                         onOpenSettings: { isShowingSettings = true }
                     )
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                .overlay(alignment: .bottom) {
                     LiquidGlassBottomBar(store: store, isCompact: isBottomBarCompact)
                 }
                 .transition(.opacity)

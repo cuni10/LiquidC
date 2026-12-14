@@ -953,10 +953,13 @@ public sealed partial class MainWindow : Window
 
     private async Task ShowActivityEditorDialogAsync(ActivityItem? existing, string? preselectedCategoryId)
     {
+        bool showModeSwitcher = existing is null && preselectedCategoryId is null;
+        bool isCategoryMode = false;
+
         TextBox nameBox = CreateDarkGlassTextBox("Nombre de la actividad", existing?.Name ?? string.Empty);
 
         var activeCategories = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
-        string initialCatId = existing?.CategoryId ?? preselectedCategoryId ?? activeCategories.FirstOrDefault()?.Id ?? "cat_fisica";
+        string initialCatId = existing?.CategoryId ?? preselectedCategoryId ?? activeCategories.FirstOrDefault()?.Id ?? string.Empty;
 
         var categoryCombo = new ComboBox
         {
@@ -970,121 +973,53 @@ public sealed partial class MainWindow : Window
             SelectedValue = initialCatId
         };
 
-        Button applyIconBtn = CreateGlassPillButton("Aplicar ícono");
-        applyIconBtn.Padding = new Thickness(12, 7, 12, 7);
-        applyIconBtn.VerticalAlignment = VerticalAlignment.Center;
+        var selectedCatIconBadge = new Border
+        {
+            Width = 36,
+            Height = 36,
+            CornerRadius = new CornerRadius(18),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(38, 184, 245, 0)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(88, 184, 245, 0)),
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center
+        };
 
-        var catSelectRow = new Grid { ColumnSpacing = 8 };
-        catSelectRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        void RefreshSelectedCategoryBadge()
+        {
+            CategoryItem? chosen = categoryCombo.SelectedItem as CategoryItem;
+            string iconKey = chosen is not null ? SolarCategoryIcons.ResolveIconKey(chosen) : "widget";
+            selectedCatIconBadge.Child = CreateSolarIconElement(
+                SolarCategoryIcons.GetPath(iconKey),
+                ColorHelper.FromArgb(255, 184, 245, 0),
+                17,
+                1.75);
+        }
+
+        RefreshSelectedCategoryBadge();
+        categoryCombo.SelectionChanged += (_, _) => RefreshSelectedCategoryBadge();
+
+        var catSelectRow = new Grid { ColumnSpacing = 10 };
         catSelectRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(categoryCombo, 0);
-        Grid.SetColumn(applyIconBtn, 1);
+        catSelectRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(selectedCatIconBadge, 0);
+        Grid.SetColumn(categoryCombo, 1);
+        catSelectRow.Children.Add(selectedCatIconBadge);
         catSelectRow.Children.Add(categoryCombo);
-        catSelectRow.Children.Add(applyIconBtn);
 
-        var newCatPanel = new Grid { ColumnSpacing = 8 };
-        newCatPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        newCatPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        TextBox newCatBox = CreateDarkGlassTextBox("Nueva categoría...");
-        Button newCatBtn = CreateGlassPillButton("+");
-        newCatBtn.Padding = new Thickness(12, 6, 12, 6);
-        Grid.SetColumn(newCatBox, 0);
-        Grid.SetColumn(newCatBtn, 1);
-        newCatPanel.Children.Add(newCatBox);
-        newCatPanel.Children.Add(newCatBtn);
-
-        CategoryItem? currentCatObj = activeCategories.FirstOrDefault(c => c.Id == initialCatId);
-        string selectedIconKey = currentCatObj is not null ? SolarCategoryIcons.ResolveIconKey(currentCatObj) : "widget";
-        var iconPickerGrid = new Grid { RowSpacing = 8, ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
-        for (int c = 0; c < 6; c++)
-            iconPickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
-        for (int r = 0; r < 2; r++)
-            iconPickerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        var iconButtons = new List<(string Key, Button Btn)>();
-
-        void RefreshIconPickerVisuals()
+        var activityErrorText = new TextBlock
         {
-            foreach (var (key, btn) in iconButtons)
-            {
-                bool active = key == selectedIconKey;
-                btn.Background = new SolidColorBrush(active
-                    ? ColorHelper.FromArgb(255, 184, 245, 0)
-                    : ColorHelper.FromArgb(46, 255, 255, 255));
-                btn.BorderBrush = new SolidColorBrush(active
-                    ? ColorHelper.FromArgb(255, 184, 245, 0)
-                    : ColorHelper.FromArgb(48, 255, 255, 255));
-                var strokeColor = active
-                    ? ColorHelper.FromArgb(255, 13, 14, 18)
-                    : ColorHelper.FromArgb(255, 188, 194, 208);
-                btn.Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(key), strokeColor, 18, 1.75);
-            }
-        }
-
-        for (int i = 0; i < SolarCategoryIcons.Options.Count; i++)
-        {
-            SolarIconOption opt = SolarCategoryIcons.Options[i];
-            var iconBtn = new Button
-            {
-                Width = 36,
-                Height = 36,
-                Padding = new Thickness(0),
-                Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
-                Tag = opt.Key
-            };
-            ToolTipService.SetToolTip(iconBtn, opt.Label);
-
-            iconBtn.Click += (_, _) =>
-            {
-                selectedIconKey = opt.Key;
-                RefreshIconPickerVisuals();
-            };
-
-            Grid.SetRow(iconBtn, i / 6);
-            Grid.SetColumn(iconBtn, i % 6);
-            iconPickerGrid.Children.Add(iconBtn);
-            iconButtons.Add((opt.Key, iconBtn));
-        }
-
-        RefreshIconPickerVisuals();
-
-        categoryCombo.SelectionChanged += (_, _) =>
-        {
-            if (categoryCombo.SelectedItem is CategoryItem chosenCat)
-            {
-                selectedIconKey = SolarCategoryIcons.ResolveIconKey(chosenCat);
-                RefreshIconPickerVisuals();
-            }
-        };
-
-        applyIconBtn.Click += async (_, _) =>
-        {
-            if (categoryCombo.SelectedValue is string catId)
-            {
-                await ViewModel.UpdateCategoryIconAsync(catId, selectedIconKey);
-                applyIconBtn.Content = "Aplicado ✓";
-            }
-        };
-
-        newCatBtn.Click += async (_, _) =>
-        {
-            if (!string.IsNullOrWhiteSpace(newCatBox.Text))
-            {
-                await ViewModel.CreateCategoryAsync(newCatBox.Text, selectedIconKey);
-                var updatedCats = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
-                categoryCombo.ItemsSource = updatedCats;
-                categoryCombo.SelectedItem = updatedCats.LastOrDefault();
-                newCatBox.Text = string.Empty;
-            }
+            Text = string.Empty,
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 248, 113, 113)),
+            Visibility = Visibility.Collapsed,
+            TextWrapping = TextWrapping.Wrap
         };
 
         var mainInfoStack = new StackPanel { Spacing = 10 };
-        mainInfoStack.Children.Add(CreateModalSectionHeader("ACTIVIDAD Y CATEGORÍA"));
+        mainInfoStack.Children.Add(CreateModalSectionHeader("ACTIVIDAD"));
         mainInfoStack.Children.Add(nameBox);
         mainInfoStack.Children.Add(catSelectRow);
-        mainInfoStack.Children.Add(iconPickerGrid);
-        mainInfoStack.Children.Add(newCatPanel);
+        mainInfoStack.Children.Add(activityErrorText);
 
         // Sección Markdown: escritura directa, importación/exportación .md y vista previa minimalista.
         TextBox markdownBox = CreateDarkGlassTextBox(
@@ -1363,10 +1298,357 @@ public sealed partial class MainWindow : Window
         });
         attachmentsStack.Children.Add(attachmentsItemsPanel);
 
+        var activityViewPanel = new StackPanel { Spacing = 12, UseLayoutRounding = true };
+        activityViewPanel.Children.Add(CreateModalSectionCard(mainInfoStack));
+        activityViewPanel.Children.Add(CreateModalSectionCard(markdownStack));
+        activityViewPanel.Children.Add(CreateModalSectionCard(attachmentsStack));
+
+        // Pestaña Categoría: creación limpia + gestión de íconos y archivado seguro.
+        TextBox newCatBox = CreateDarkGlassTextBox("Nombre de la categoría...");
+        string selectedIconKey = "widget";
+        var selectedIconLabel = new TextBlock
+        {
+            Text = "Ícono: Widget",
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+        };
+
+        var iconPickerGrid = new Grid { RowSpacing = 8, ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
+        for (int c = 0; c < 6; c++)
+            iconPickerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+        for (int r = 0; r < 2; r++)
+            iconPickerGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var iconButtons = new List<(string Key, string Label, Button Btn)>();
+        void RefreshIconPickerVisuals()
+        {
+            foreach (var (key, label, btn) in iconButtons)
+            {
+                bool active = key == selectedIconKey;
+                btn.Background = new SolidColorBrush(active
+                    ? ColorHelper.FromArgb(255, 184, 245, 0)
+                    : ColorHelper.FromArgb(46, 255, 255, 255));
+                btn.BorderBrush = new SolidColorBrush(active
+                    ? ColorHelper.FromArgb(255, 184, 245, 0)
+                    : ColorHelper.FromArgb(48, 255, 255, 255));
+                var strokeColor = active
+                    ? ColorHelper.FromArgb(255, 13, 14, 18)
+                    : ColorHelper.FromArgb(255, 188, 194, 208);
+                btn.Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(key), strokeColor, 18, 1.75);
+                if (active) selectedIconLabel.Text = $"Ícono: {label}";
+            }
+        }
+
+        for (int i = 0; i < SolarCategoryIcons.Options.Count; i++)
+        {
+            SolarIconOption opt = SolarCategoryIcons.Options[i];
+            var iconBtn = new Button
+            {
+                Width = 38,
+                Height = 38,
+                Padding = new Thickness(0),
+                Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
+                Tag = opt.Key
+            };
+            ToolTipService.SetToolTip(iconBtn, opt.Label);
+            iconBtn.Click += (_, _) =>
+            {
+                selectedIconKey = opt.Key;
+                RefreshIconPickerVisuals();
+            };
+
+            Grid.SetRow(iconBtn, i / 6);
+            Grid.SetColumn(iconBtn, i % 6);
+            iconPickerGrid.Children.Add(iconBtn);
+            iconButtons.Add((opt.Key, opt.Label, iconBtn));
+        }
+        RefreshIconPickerVisuals();
+
+        var catStatusText = new TextBlock
+        {
+            Text = string.Empty,
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0)),
+            Visibility = Visibility.Collapsed
+        };
+
+        var categoryListPanel = new StackPanel { Spacing = 8 };
+        Grid createCatBtn = CreateFloatingGlassPillButton("Crear categoría", isPrimary: true, onClick: () => _ = CreateCategoryFromTabAsync());
+        createCatBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+        var createCatStack = new StackPanel { Spacing = 10 };
+        createCatStack.Children.Add(CreateModalSectionHeader("NUEVA CATEGORÍA"));
+        createCatStack.Children.Add(newCatBox);
+        createCatStack.Children.Add(iconPickerGrid);
+        createCatStack.Children.Add(selectedIconLabel);
+        createCatStack.Children.Add(createCatBtn);
+        createCatStack.Children.Add(catStatusText);
+
+        void SyncCategoryComboItems(string? preferredId = null)
+        {
+            var updatedCats = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
+            string? currentId = preferredId ?? categoryCombo.SelectedValue?.ToString();
+            categoryCombo.ItemsSource = updatedCats;
+            if (!string.IsNullOrEmpty(currentId) && updatedCats.Any(c => c.Id == currentId))
+            {
+                categoryCombo.SelectedValue = currentId;
+            }
+            else
+            {
+                categoryCombo.SelectedItem = updatedCats.FirstOrDefault();
+            }
+            RefreshSelectedCategoryBadge();
+        }
+
+        void RebuildManageCategoriesList()
+        {
+            categoryListPanel.Children.Clear();
+            var cats = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).ToList();
+            if (cats.Count == 0)
+            {
+                categoryListPanel.Children.Add(new TextBlock
+                {
+                    Text = "No hay categorías activas.",
+                    FontSize = 12.5,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+                });
+                return;
+            }
+
+            foreach (CategoryItem cat in cats)
+            {
+                string currentKey = SolarCategoryIcons.ResolveIconKey(cat);
+                int actCount = ViewModel.AllActiveCategoryGroups.FirstOrDefault(g => g.Id == cat.Id)?.Activities.Count ?? 0;
+
+                var rowGrid = new Grid { ColumnSpacing = 10 };
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var iconCycleBtn = new Button
+                {
+                    Width = 34,
+                    Height = 34,
+                    Padding = new Thickness(0),
+                    Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(40, 255, 255, 255)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(48, 255, 255, 255)),
+                    Content = CreateSolarIconElement(SolarCategoryIcons.GetPath(currentKey), ColorHelper.FromArgb(255, 184, 245, 0), 17, 1.75)
+                };
+                ToolTipService.SetToolTip(iconCycleBtn, "Cambiar ícono");
+                iconCycleBtn.Click += async (_, _) =>
+                {
+                    int curIdx = -1;
+                    for (int k = 0; k < SolarCategoryIcons.Options.Count; k++)
+                    {
+                        if (SolarCategoryIcons.Options[k].Key == currentKey) { curIdx = k; break; }
+                    }
+                    SolarIconOption nextOpt = SolarCategoryIcons.Options[(curIdx + 1) % SolarCategoryIcons.Options.Count];
+                    currentKey = nextOpt.Key;
+                    iconCycleBtn.Content = CreateSolarIconElement(nextOpt.PathData, ColorHelper.FromArgb(255, 184, 245, 0), 17, 1.75);
+                    await ViewModel.UpdateCategoryIconAsync(cat.Id, nextOpt.Key);
+                    RefreshSelectedCategoryBadge();
+                };
+
+                var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+                infoStack.Children.Add(new TextBlock
+                {
+                    Text = cat.Name,
+                    FontSize = 13,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                infoStack.Children.Add(new TextBlock
+                {
+                    Text = actCount == 1 ? "1 actividad" : $"{actCount} actividades",
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+                });
+
+                const string trashPath = "M4 7H20M9 7V5C9 4.45 9.45 4 10 4H14C14.55 4 15 4.45 15 5V7M6 7L7 19C7.05 19.55 7.5 20 8.05 20H15.95C16.5 20 16.95 19.55 17 19L18 7";
+                bool confirmingArchive = false;
+                int confirmVersion = 0;
+
+                var archiveCatBtn = new Button
+                {
+                    Width = 30,
+                    Height = 30,
+                    Padding = new Thickness(0),
+                    CornerRadius = new CornerRadius(15),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(34, 248, 113, 113)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(88, 248, 113, 113)),
+                    BorderThickness = new Thickness(1),
+                    Content = CreateSolarIconElement(trashPath, ColorHelper.FromArgb(255, 248, 113, 113), 14, 1.7)
+                };
+                ToolTipService.SetToolTip(archiveCatBtn, "Archivar categoría");
+
+                archiveCatBtn.Click += async (_, _) =>
+                {
+                    if (!confirmingArchive)
+                    {
+                        confirmingArchive = true;
+                        int version = ++confirmVersion;
+                        archiveCatBtn.Width = double.NaN;
+                        archiveCatBtn.Padding = new Thickness(10, 0, 10, 0);
+                        archiveCatBtn.Content = new TextBlock
+                        {
+                            Text = "¿Archivar?",
+                            FontSize = 11.5,
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 252, 165, 165))
+                        };
+                        await Task.Delay(4000);
+                        if (confirmingArchive && confirmVersion == version)
+                        {
+                            confirmingArchive = false;
+                            archiveCatBtn.Width = 30;
+                            archiveCatBtn.Padding = new Thickness(0);
+                            archiveCatBtn.Content = CreateSolarIconElement(trashPath, ColorHelper.FromArgb(255, 248, 113, 113), 14, 1.7);
+                        }
+                        return;
+                    }
+
+                    await ViewModel.SetCategoryArchivedStateAsync(cat.Id, isArchived: true);
+                    SyncCategoryComboItems();
+                    RebuildManageCategoriesList();
+                };
+
+                Grid.SetColumn(iconCycleBtn, 0);
+                Grid.SetColumn(infoStack, 1);
+                Grid.SetColumn(archiveCatBtn, 2);
+                rowGrid.Children.Add(iconCycleBtn);
+                rowGrid.Children.Add(infoStack);
+                rowGrid.Children.Add(archiveCatBtn);
+
+                categoryListPanel.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(12),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(62, 13, 14, 18)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Child = rowGrid
+                });
+            }
+        }
+        RebuildManageCategoriesList();
+
+        async Task CreateCategoryFromTabAsync()
+        {
+            string trimmed = newCatBox.Text.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                catStatusText.Text = "Ingresá un nombre para la categoría.";
+                catStatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 248, 113, 113));
+                catStatusText.Visibility = Visibility.Visible;
+                newCatBox.Focus(FocusState.Programmatic);
+                return;
+            }
+
+            await ViewModel.CreateCategoryAsync(trimmed, selectedIconKey);
+            var created = ViewModel.AllCategories.Where(c => !c.IsArchived).OrderBy(c => c.Order).LastOrDefault();
+            SyncCategoryComboItems(created?.Id);
+            RebuildManageCategoriesList();
+            newCatBox.Text = string.Empty;
+            catStatusText.Text = $"Categoría \"{trimmed}\" creada ✓";
+            catStatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0));
+            catStatusText.Visibility = Visibility.Visible;
+        }
+
+        var manageCatStack = new StackPanel { Spacing = 8 };
+        manageCatStack.Children.Add(CreateModalSectionHeader("TUS CATEGORÍAS"));
+        manageCatStack.Children.Add(categoryListPanel);
+
+        var categoryViewPanel = new StackPanel { Spacing = 12, UseLayoutRounding = true, Visibility = Visibility.Collapsed };
+        categoryViewPanel.Children.Add(CreateModalSectionCard(createCatStack));
+        categoryViewPanel.Children.Add(CreateModalSectionCard(manageCatStack));
+
         var rootPanel = new StackPanel { Spacing = 12, UseLayoutRounding = true };
-        rootPanel.Children.Add(CreateModalSectionCard(mainInfoStack));
-        rootPanel.Children.Add(CreateModalSectionCard(markdownStack));
-        rootPanel.Children.Add(CreateModalSectionCard(attachmentsStack));
+        FrameworkElement? archiveFooterBtn = null;
+        FrameworkElement? cancelFooterBtn = null;
+        FrameworkElement? saveFooterBtn = null;
+        FrameworkElement? doneFooterBtn = null;
+
+        if (showModeSwitcher)
+        {
+            var actTabBtn = new Button
+            {
+                Content = "Actividad",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Height = 32,
+                CornerRadius = new CornerRadius(16),
+                BorderThickness = new Thickness(0),
+                FontSize = 12.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+            };
+            var catTabBtn = new Button
+            {
+                Content = "Categoría",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Height = 32,
+                CornerRadius = new CornerRadius(16),
+                BorderThickness = new Thickness(0),
+                FontSize = 12.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+            };
+
+            void ApplyModeVisuals()
+            {
+                actTabBtn.Background = new SolidColorBrush(!isCategoryMode
+                    ? ColorHelper.FromArgb(255, 184, 245, 0)
+                    : ColorHelper.FromArgb(0, 0, 0, 0));
+                actTabBtn.Foreground = new SolidColorBrush(!isCategoryMode
+                    ? ColorHelper.FromArgb(255, 13, 14, 18)
+                    : ColorHelper.FromArgb(255, 165, 171, 186));
+
+                catTabBtn.Background = new SolidColorBrush(isCategoryMode
+                    ? ColorHelper.FromArgb(255, 184, 245, 0)
+                    : ColorHelper.FromArgb(0, 0, 0, 0));
+                catTabBtn.Foreground = new SolidColorBrush(isCategoryMode
+                    ? ColorHelper.FromArgb(255, 13, 14, 18)
+                    : ColorHelper.FromArgb(255, 165, 171, 186));
+
+                activityViewPanel.Visibility = isCategoryMode ? Visibility.Collapsed : Visibility.Visible;
+                categoryViewPanel.Visibility = isCategoryMode ? Visibility.Visible : Visibility.Collapsed;
+                ModalTitleText.Text = isCategoryMode ? "Categorías" : "Nueva actividad";
+
+                if (cancelFooterBtn is not null)
+                    cancelFooterBtn.Visibility = isCategoryMode ? Visibility.Collapsed : Visibility.Visible;
+                if (saveFooterBtn is not null)
+                    saveFooterBtn.Visibility = isCategoryMode ? Visibility.Collapsed : Visibility.Visible;
+                if (doneFooterBtn is not null)
+                    doneFooterBtn.Visibility = isCategoryMode ? Visibility.Visible : Visibility.Collapsed;
+
+                ModalBodyHost.UpdateLayout();
+                UpdateModalScrollBlurVisibility();
+            }
+
+            actTabBtn.Click += (_, _) => { isCategoryMode = false; ApplyModeVisuals(); };
+            catTabBtn.Click += (_, _) => { isCategoryMode = true; ApplyModeVisuals(); };
+
+            var switcherGrid = new Grid { ColumnSpacing = 4 };
+            switcherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            switcherGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(actTabBtn, 0);
+            Grid.SetColumn(catTabBtn, 1);
+            switcherGrid.Children.Add(actTabBtn);
+            switcherGrid.Children.Add(catTabBtn);
+
+            rootPanel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(20),
+                Background = new SolidColorBrush(ColorHelper.FromArgb(92, 13, 14, 18)),
+                BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(32, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(4),
+                Child = switcherGrid
+            });
+            ApplyModeVisuals();
+        }
+
+        rootPanel.Children.Add(activityViewPanel);
+        rootPanel.Children.Add(categoryViewPanel);
 
         bool archiveRequested = false;
         bool accepted = await ShowLiquidModalAsync(
@@ -1379,7 +1661,7 @@ public sealed partial class MainWindow : Window
             {
                 if (existing is not null)
                 {
-                    footer.Children.Add(CreateFloatingGlassPillButton(
+                    archiveFooterBtn = CreateFloatingGlassPillButton(
                         "Archivar",
                         isPrimary: false,
                         onClick: () =>
@@ -1387,38 +1669,56 @@ public sealed partial class MainWindow : Window
                             archiveRequested = true;
                             CloseLiquidModal(accepted: false);
                         },
-                        isDanger: true));
+                        isDanger: true);
+                    footer.Children.Add(archiveFooterBtn);
                 }
 
-                footer.Children.Add(CreateFloatingGlassPillButton(
+                cancelFooterBtn = CreateFloatingGlassPillButton(
                     "Cancelar",
                     isPrimary: false,
-                    onClick: () => CloseLiquidModal(accepted: false)));
+                    onClick: () => CloseLiquidModal(accepted: false));
+                footer.Children.Add(cancelFooterBtn);
 
-                footer.Children.Add(CreateFloatingGlassPillButton(
+                saveFooterBtn = CreateFloatingGlassPillButton(
                     "Guardar",
                     isPrimary: true,
                     onClick: () =>
                     {
                         if (string.IsNullOrWhiteSpace(nameBox.Text))
                         {
-                            mdStatusText.Text = "Ingresá un nombre para la actividad.";
-                            mdStatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 248, 113, 113));
+                            activityErrorText.Text = "Ingresá un nombre para la actividad.";
+                            activityErrorText.Visibility = Visibility.Visible;
                             nameBox.Focus(FocusState.Programmatic);
                             return;
                         }
+                        if (categoryCombo.SelectedValue is null)
+                        {
+                            activityErrorText.Text = "Creá o seleccioná una categoría primero.";
+                            activityErrorText.Visibility = Visibility.Visible;
+                            return;
+                        }
                         CloseLiquidModal(accepted: true);
-                    }));
+                    });
+                footer.Children.Add(saveFooterBtn);
+
+                if (showModeSwitcher)
+                {
+                    doneFooterBtn = CreateFloatingGlassPillButton(
+                        "Listo",
+                        isPrimary: true,
+                        onClick: () => CloseLiquidModal(accepted: false));
+                    doneFooterBtn.Visibility = Visibility.Collapsed;
+                    footer.Children.Add(doneFooterBtn);
+                }
             });
 
         if (accepted)
         {
             string selectedCatId = categoryCombo.SelectedValue?.ToString()
                 ?? preselectedCategoryId
-                ?? ViewModel.AllCategories.FirstOrDefault()?.Id
+                ?? ViewModel.AllCategories.FirstOrDefault(c => !c.IsArchived)?.Id
                 ?? "cat_fisica";
 
-            await ViewModel.UpdateCategoryIconAsync(selectedCatId, selectedIconKey);
             await ViewModel.SaveOrUpdateActivityAsync(
                 existing,
                 nameBox.Text,
@@ -1509,6 +1809,7 @@ public sealed partial class MainWindow : Window
                 rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var iconCycleBtn = new Button
                 {
@@ -1595,14 +1896,62 @@ public sealed partial class MainWindow : Window
                     RebuildCategoryConfigRows();
                 };
 
+                const string trashPath = "M4 7H20M9 7V5C9 4.45 9.45 4 10 4H14C14.55 4 15 4.45 15 5V7M6 7L7 19C7.05 19.55 7.5 20 8.05 20H15.95C16.5 20 16.95 19.55 17 19L18 7";
+                bool confirmingArchive = false;
+                int confirmVersion = 0;
+
+                var archiveCatBtn = new Button
+                {
+                    Width = 28,
+                    Height = 28,
+                    Padding = new Thickness(0),
+                    CornerRadius = new CornerRadius(14),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(34, 248, 113, 113)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(88, 248, 113, 113)),
+                    BorderThickness = new Thickness(1),
+                    Content = CreateSolarIconElement(trashPath, ColorHelper.FromArgb(255, 248, 113, 113), 13.5, 1.7)
+                };
+                ToolTipService.SetToolTip(archiveCatBtn, "Archivar categoría");
+                archiveCatBtn.Click += async (_, _) =>
+                {
+                    if (!confirmingArchive)
+                    {
+                        confirmingArchive = true;
+                        int version = ++confirmVersion;
+                        archiveCatBtn.Width = double.NaN;
+                        archiveCatBtn.Padding = new Thickness(9, 0, 9, 0);
+                        archiveCatBtn.Content = new TextBlock
+                        {
+                            Text = "¿Archivar?",
+                            FontSize = 11,
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 252, 165, 165))
+                        };
+                        await Task.Delay(4000);
+                        if (confirmingArchive && confirmVersion == version)
+                        {
+                            confirmingArchive = false;
+                            archiveCatBtn.Width = 28;
+                            archiveCatBtn.Padding = new Thickness(0);
+                            archiveCatBtn.Content = CreateSolarIconElement(trashPath, ColorHelper.FromArgb(255, 248, 113, 113), 13.5, 1.7);
+                        }
+                        return;
+                    }
+
+                    await ViewModel.SetCategoryArchivedStateAsync(cat.Id, isArchived: true);
+                    RebuildCategoryConfigRows();
+                };
+
                 Grid.SetColumn(iconCycleBtn, 0);
                 Grid.SetColumn(cb, 1);
                 Grid.SetColumn(upBtn, 2);
                 Grid.SetColumn(downBtn, 3);
+                Grid.SetColumn(archiveCatBtn, 4);
                 rowGrid.Children.Add(iconCycleBtn);
                 rowGrid.Children.Add(cb);
                 rowGrid.Children.Add(upBtn);
                 rowGrid.Children.Add(downBtn);
+                rowGrid.Children.Add(archiveCatBtn);
                 sidebarListPanel.Children.Add(new Border
                 {
                     CornerRadius = new CornerRadius(12),

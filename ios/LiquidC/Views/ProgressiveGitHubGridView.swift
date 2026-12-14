@@ -20,6 +20,7 @@ struct ProgressiveGitHubGridView: View {
 
     var body: some View {
         let cols = weekColumns
+        let today = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
 
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -48,6 +49,7 @@ struct ProgressiveGitHubGridView: View {
                             ForEach(week, id: \.self) { date in
                                 gridCell(
                                     for: date,
+                                    today: today,
                                     columnOpacity: colOpacity,
                                     isCurrentWeek: isCurrentWeek,
                                     fillWidth: true
@@ -68,6 +70,7 @@ struct ProgressiveGitHubGridView: View {
                                 ForEach(week, id: \.self) { date in
                                     gridCell(
                                         for: date,
+                                        today: today,
                                         columnOpacity: colOpacity,
                                         isCurrentWeek: isCurrentWeek,
                                         fillWidth: false
@@ -96,8 +99,7 @@ struct ProgressiveGitHubGridView: View {
     }
 
     @ViewBuilder
-    private func gridCell(for date: Date, columnOpacity: Double, isCurrentWeek: Bool, fillWidth: Bool) -> some View {
-        let today = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
+    private func gridCell(for date: Date, today: Date, columnOpacity: Double, isCurrentWeek: Bool, fillWidth: Bool) -> some View {
         let isFuture = date > today
         let isToday = Calendar.current.isDate(date, inSameDayAs: today)
         let isSelected = Calendar.current.isDate(date, inSameDayAs: store.selectedDate)

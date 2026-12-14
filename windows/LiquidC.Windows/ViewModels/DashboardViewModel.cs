@@ -1039,6 +1039,48 @@ public sealed class DashboardViewModel : ObservableObject
         });
     }
 
+    public async Task SetCategoryArchivedStateAsync(string categoryId, bool isArchived)
+    {
+        CategoryItem? cat = _snapshot.Categories.FirstOrDefault(c => c.Id == categoryId);
+        if (cat is null || cat.IsArchived == isArchived) return;
+
+        cat.IsArchived = isArchived;
+
+        if (isArchived)
+        {
+            if (string.Equals(ActiveCategoryFilterId, categoryId, StringComparison.Ordinal))
+            {
+                ActiveCategoryFilterId = null;
+            }
+
+            if (InspectedActivity is not null && string.Equals(InspectedActivity.CategoryId, categoryId, StringComparison.Ordinal))
+            {
+                InspectedActivity = null;
+            }
+
+            List<string>? currentSidebar = _snapshot.Config.SidebarCategoryIds ?? _deviceSettings.SidebarCategoryIds;
+            if (currentSidebar is not null && currentSidebar.Remove(categoryId))
+            {
+                _snapshot.Config.SidebarCategoryIds = [.. currentSidebar];
+                _deviceSettings.SidebarCategoryIds = [.. currentSidebar];
+                await _cacheStore.SaveDeviceSettingsAsync(_deviceSettings);
+                await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+                {
+                    Type = MutationType.UpdateConfig,
+                    ConfigPayload = _snapshot.Config
+                });
+            }
+        }
+
+        RebuildAllViewModels();
+        await _cacheStore.SaveSnapshotAsync(_snapshot);
+        await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+        {
+            Type = MutationType.UpsertCategory,
+            CategoryPayload = cat
+        });
+    }
+
     private void SyncGridCellsInPlace()
     {
         int rollover = _snapshot.Config.DayRolloverHour;
