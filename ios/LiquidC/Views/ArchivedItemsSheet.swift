@@ -45,52 +45,11 @@ struct ArchivedItemsSheet: View {
                     GlassEffectContainer(spacing: 16) {
                         VStack(spacing: 16) {
                             archivedCard(title: "CATEGORÍAS ARCHIVADAS") {
-                                if store.archivedCategories.isEmpty {
-                                    Text("No hay categorías archivadas.")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(Color.onSurfaceVariant)
-                                        .padding(.vertical, 4)
-                                } else {
-                                    VStack(spacing: 10) {
-                                        ForEach(store.archivedCategories) { cat in
-                                            archivedRow(
-                                                title: cat.name,
-                                                subtitle: "Categoría archivada",
-                                                onRestore: {
-                                                    store.setCategoryArchived(cat.id, isArchived: false)
-                                                },
-                                                onDelete: {
-                                                    deleteTarget = .category(id: cat.id, name: cat.name)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
+                                archivedCategoriesList
                             }
 
                             archivedCard(title: "ACTIVIDADES ARCHIVADAS") {
-                                if store.archivedActivities.isEmpty {
-                                    Text("No hay actividades archivadas.")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(Color.onSurfaceVariant)
-                                        .padding(.vertical, 4)
-                                } else {
-                                    VStack(spacing: 10) {
-                                        ForEach(store.archivedActivities) { act in
-                                            let catName = store.categories.first(where: { $0.id == act.categoryId })?.name ?? "Sin categoría"
-                                            archivedRow(
-                                                title: act.name,
-                                                subtitle: catName,
-                                                onRestore: {
-                                                    store.setActivityArchived(act.id, isArchived: false)
-                                                },
-                                                onDelete: {
-                                                    deleteTarget = .activity(id: act.id, name: act.name)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
+                                archivedActivitiesList
                             }
                         }
                         .padding(.horizontal, 16)
@@ -101,7 +60,7 @@ struct ArchivedItemsSheet: View {
             .navigationTitle("Archivados")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Listo") { dismiss() }
                         .fontWeight(.semibold)
                         .foregroundStyle(Color.neonLime)
@@ -132,6 +91,52 @@ struct ArchivedItemsSheet: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var archivedCategoriesList: some View {
+        if store.archivedCategories.isEmpty {
+            Text("No hay categorías archivadas.")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.onSurfaceVariant)
+                .padding(.vertical, 4)
+        } else {
+            VStack(spacing: 10) {
+                ForEach(store.archivedCategories) { cat in
+                    archivedRow(
+                        title: cat.name,
+                        subtitle: "Categoría archivada",
+                        onRestore: { store.setCategoryArchived(cat.id, isArchived: false) },
+                        onDelete: { deleteTarget = .category(id: cat.id, name: cat.name) }
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var archivedActivitiesList: some View {
+        if store.archivedActivities.isEmpty {
+            Text("No hay actividades archivadas.")
+                .font(.system(size: 13))
+                .foregroundStyle(Color.onSurfaceVariant)
+                .padding(.vertical, 4)
+        } else {
+            VStack(spacing: 10) {
+                ForEach(store.archivedActivities) { act in
+                    archivedRow(
+                        title: act.name,
+                        subtitle: categoryName(for: act.categoryId),
+                        onRestore: { store.setActivityArchived(act.id, isArchived: false) },
+                        onDelete: { deleteTarget = .activity(id: act.id, name: act.name) }
+                    )
+                }
+            }
+        }
+    }
+
+    private func categoryName(for categoryId: String) -> String {
+        store.categories.first(where: { $0.id == categoryId })?.name ?? "Sin categoría"
     }
 
     @ViewBuilder

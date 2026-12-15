@@ -126,10 +126,6 @@ final class FirestoreManager: ObservableObject {
         categories.filter(\.isArchived).sorted { $0.order < $1.order }
     }
 
-    var archivedActivities: [ActivityItem] {
-        activities.filter(\.isArchived).sorted { $0.order < $1.order }
-    }
-
     var visibleDashboardCategories: [CategoryItem] {
         let all = activeCategories
         if let filterId = activeCategoryFilterId {

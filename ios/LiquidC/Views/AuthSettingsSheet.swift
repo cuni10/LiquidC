@@ -73,62 +73,7 @@ struct AuthSettingsSheet: View {
                             settingsCard(title: "MENÚ INFERIOR (MÁX. 5 ÍCONOS · \(store.bottomBarEnabledCount)/3 CAT.)") {
                                 VStack(spacing: 10) {
                                     ForEach(store.activeCategories) { cat in
-                                        let isEnabled = store.isCategoryInBottomBar(cat.id)
-                                        let limitReached = !isEnabled && store.bottomBarEnabledCount >= FirestoreManager.maxBottomBarCategories
-                                        HStack(spacing: 12) {
-                                            Button {
-                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                                let currentKey = SolarIconKind.forCategory(cat).rawValue
-                                                let opts = SolarIconKind.selectableCategoryIcons
-                                                let idx = opts.firstIndex(where: { $0.key == currentKey }) ?? 0
-                                                let next = opts[(idx + 1) % opts.count]
-                                                store.updateCategoryIcon(categoryId: cat.id, icon: next.key)
-                                            } label: {
-                                                SolarIcon(kind: SolarIconKind.forCategory(cat), size: 17, color: .neonLime)
-                                                    .frame(width: 36, height: 36)
-                                                    .glassEffect(.regular.interactive(), in: .circle)
-                                            }
-                                            .buttonStyle(.plain)
-
-                                            Text(cat.name)
-                                                .font(.system(size: 14, weight: .medium))
-                                                .foregroundStyle(Color.onSurface)
-                                                .lineLimit(1)
-
-                                            Spacer(minLength: 8)
-
-                                            Toggle(
-                                                "",
-                                                isOn: Binding(
-                                                    get: { isEnabled },
-                                                    set: { _ in store.toggleBottomBarCategory(cat.id) }
-                                                )
-                                            )
-                                            .labelsHidden()
-                                            .tint(Color.neonLime)
-                                            .disabled(limitReached)
-
-                                            Button {
-                                                UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-                                                categoryPendingArchive = cat
-                                            } label: {
-                                                Image(systemName: "trash")
-                                                    .font(.system(size: 12.5, weight: .semibold))
-                                                    .foregroundStyle(Color.red)
-                                                    .frame(width: 30, height: 30)
-                                                    .background(Color.red.opacity(0.14), in: Circle())
-                                                    .overlay(Circle().strokeBorder(Color.red.opacity(0.28), lineWidth: 1))
-                                            }
-                                            .buttonStyle(.plain)
-                                            .accessibilityLabel("Archivar \(cat.name)")
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 14)
-                                                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
-                                        )
+                                        categoryBottomBarRow(cat)
                                     }
                                 }
                             }
@@ -257,6 +202,67 @@ struct AuthSettingsSheet: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func categoryBottomBarRow(_ cat: CategoryItem) -> some View {
+        let isEnabled = store.isCategoryInBottomBar(cat.id)
+        let limitReached = !isEnabled && store.bottomBarEnabledCount >= FirestoreManager.maxBottomBarCategories
+
+        HStack(spacing: 12) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                let currentKey = SolarIconKind.forCategory(cat).rawValue
+                let opts = SolarIconKind.selectableCategoryIcons
+                let idx = opts.firstIndex(where: { $0.key == currentKey }) ?? 0
+                let next = opts[(idx + 1) % opts.count]
+                store.updateCategoryIcon(categoryId: cat.id, icon: next.key)
+            } label: {
+                SolarIcon(kind: SolarIconKind.forCategory(cat), size: 17, color: .neonLime)
+                    .frame(width: 36, height: 36)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
+            .buttonStyle(.plain)
+
+            Text(cat.name)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.onSurface)
+                .lineLimit(1)
+
+            Spacer(minLength: 8)
+
+            Toggle(
+                "",
+                isOn: Binding(
+                    get: { isEnabled },
+                    set: { _ in store.toggleBottomBarCategory(cat.id) }
+                )
+            )
+            .labelsHidden()
+            .tint(Color.neonLime)
+            .disabled(limitReached)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                categoryPendingArchive = cat
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Color.red)
+                    .frame(width: 30, height: 30)
+                    .background(Color.red.opacity(0.14), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.red.opacity(0.28), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Archivar \(cat.name)")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
+        )
     }
 
     @ViewBuilder
