@@ -221,7 +221,7 @@ final class FirestoreManager: ObservableObject {
         let startStr = fmt.string(from: targetMonday).replacingOccurrences(of: ".", with: "")
         let endStr = fmt.string(from: targetSunday).replacingOccurrences(of: ".", with: "")
         let title = "\(startStr) – \(endStr)"
-        let subtitle = weekOffset == 0 ? "Semana actual (Lun – Dom)" : "Semana calendario (Lun – Dom)"
+        let subtitle = weekOffset == 0 ? "Esta semana" : ""
 
         return computeActivityStats(
             startDate: targetMonday,
@@ -256,7 +256,7 @@ final class FirestoreManager: ObservableObject {
         fmt.dateFormat = "MMMM yyyy"
         let rawTitle = fmt.string(from: firstOfTarget)
         let title = rawTitle.prefix(1).uppercased() + rawTitle.dropFirst()
-        let subtitle = monthOffset == 0 ? "Mes actual (1 – \(daysInMonth))" : "Mes calendario (1 – \(daysInMonth))"
+        let subtitle = monthOffset == 0 ? "Este mes" : ""
 
         return computeActivityStats(
             startDate: firstOfTarget,

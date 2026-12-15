@@ -18,6 +18,15 @@ struct ProgressiveGitHubGridView: View {
         )
     }
 
+    private func todayWeekdayName(from today: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "es_ES")
+        fmt.dateFormat = "EEEE"
+        let raw = fmt.string(from: today)
+        guard let first = raw.first else { return raw }
+        return String(first).uppercased() + raw.dropFirst()
+    }
+
     var body: some View {
         let cols = weekColumns
         let today = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
@@ -34,9 +43,15 @@ struct ProgressiveGitHubGridView: View {
 
                 Spacer()
 
-                Circle()
-                    .fill(store.isOnline ? Color.neonLime : Color.red)
-                    .frame(width: 9, height: 9)
+                HStack(spacing: 8) {
+                    Text(todayWeekdayName(from: today))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.onSurfaceVariant)
+
+                    Circle()
+                        .fill(store.isOnline ? Color.neonLime : Color.red)
+                        .frame(width: 9, height: 9)
+                }
             }
 
             if cols.count <= 12 {
@@ -147,9 +162,6 @@ struct ProgressiveGitHubGridView: View {
         if isToday {
             return Color.neonLime.opacity(0.55)
         }
-        if isFuture {
-            return Color.clear
-        }
         return Color.white.opacity(0.06)
     }
 
@@ -169,24 +181,25 @@ struct ProgressiveGitHubGridView: View {
 
     private func letterColor(for count: Int, isFuture: Bool) -> Color {
         if isFuture {
-            return Color.onSurfaceVariant.opacity(0.28)
+            return Color.onSurface.opacity(0.76)
         }
         if count >= 2 {
             return Color.liquidBlack.opacity(0.92)
         }
         if count == 1 {
-            return Color.onSurface.opacity(0.92)
+            return Color.onSurface.opacity(0.94)
         }
-        return Color.onSurfaceVariant.opacity(0.62)
+        return Color.onSurfaceVariant.opacity(0.74)
     }
 
     private func neonCellColor(for count: Int, isFuture: Bool) -> Color {
+        let emptyBase = Color(red: 44.0 / 255.0, green: 48.0 / 255.0, blue: 61.0 / 255.0) // #2C303D
         if isFuture {
-            return Color.surfaceContainerHigh.opacity(0.42)
+            return emptyBase
         }
         switch count {
         case ...0:
-            return Color(red: 44.0 / 255.0, green: 48.0 / 255.0, blue: 61.0 / 255.0) // #2C303D
+            return emptyBase
         case 1:
             return Color.neonLime.opacity(0.35)
         case 2:

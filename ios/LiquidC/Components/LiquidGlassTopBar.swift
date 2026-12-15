@@ -13,16 +13,6 @@ struct LiquidGlassTopBar: View {
         Calendar.current.isDate(store.selectedDate, inSameDayAs: LogicalDateService.logicalYesterday(rolloverHour: store.config.dayRolloverHour))
     }
 
-    private var todayShortDateLabel: String {
-        let today = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "es_ES")
-        fmt.dateFormat = "EEE d MMM"
-        let raw = fmt.string(from: today).replacingOccurrences(of: ".", with: "")
-        guard let first = raw.first else { return raw }
-        return String(first).uppercased() + raw.dropFirst()
-    }
-
     var body: some View {
         GlassEffectContainer(spacing: 14) {
             ZStack {
@@ -49,19 +39,14 @@ struct LiquidGlassTopBar: View {
                             store.selectedDate = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
                         }
                     } label: {
-                        VStack(spacing: 1) {
-                            HStack(spacing: 5) {
-                                SolarIcon(kind: .calendar, size: 13, color: isTodaySelected ? .neonLime : .onSurfaceVariant)
-                                Text("Hoy")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(isTodaySelected ? Color.neonLime : Color.onSurfaceVariant)
-                            }
-                            Text(todayShortDateLabel)
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle((isTodaySelected ? Color.neonLime : Color.onSurfaceVariant).opacity(0.82))
+                        HStack(spacing: 6) {
+                            SolarIcon(kind: .calendar, size: 14, color: isTodaySelected ? .neonLime : .onSurfaceVariant)
+                            Text("Hoy")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(isTodaySelected ? Color.neonLime : Color.onSurfaceVariant)
                         }
                         .padding(.horizontal, 14)
-                        .frame(height: 38)
+                        .frame(height: 32)
                         .background(
                             isTodaySelected ? Color.surfaceContainerHigh : Color.clear,
                             in: Capsule()
@@ -77,7 +62,7 @@ struct LiquidGlassTopBar: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(isYesterdaySelected ? Color.neonLime : Color.onSurfaceVariant)
                             .padding(.horizontal, 14)
-                            .frame(height: 38)
+                            .frame(height: 32)
                             .background(
                                 isYesterdaySelected ? Color.surfaceContainerHigh : Color.clear,
                                 in: Capsule()

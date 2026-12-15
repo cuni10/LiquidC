@@ -32,9 +32,11 @@ struct StatsDashboardSectionView: View {
 
                     Spacer()
 
-                    Text(stats.subtitle)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Color.onSurfaceVariant)
+                    if !stats.subtitle.isEmpty {
+                        Text(stats.subtitle)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Color.onSurfaceVariant)
+                    }
                 }
 
                 HStack(spacing: 6) {

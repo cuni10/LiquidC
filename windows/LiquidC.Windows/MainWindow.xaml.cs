@@ -843,10 +843,20 @@ public sealed partial class MainWindow : Window
 
     private void OnWorkspaceScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
     {
+        if (ViewModel.IsStatsViewActive) return;
+
         double y = WorkspaceScrollViewer.VerticalOffset;
+        double maxScroll = WorkspaceScrollViewer.ScrollableHeight;
+
         if (y <= 20)
         {
             SetTopHeaderHidden(false);
+            _lastWorkspaceScrollY = y;
+            return;
+        }
+
+        if (maxScroll > 60 && y >= maxScroll - 24)
+        {
             _lastWorkspaceScrollY = y;
             return;
         }
@@ -857,7 +867,7 @@ public sealed partial class MainWindow : Window
             SetTopHeaderHidden(true);
             _lastWorkspaceScrollY = y;
         }
-        else if (delta < -14)
+        else if (delta < -20)
         {
             SetTopHeaderHidden(false);
             _lastWorkspaceScrollY = y;
@@ -937,12 +947,15 @@ public sealed partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         });
         titleStack.Children.Add(titleRow);
-        titleStack.Children.Add(new TextBlock
+        if (!string.IsNullOrWhiteSpace(periodSubtitle))
         {
-            Text = periodSubtitle,
-            FontSize = 12,
-            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
-        });
+            titleStack.Children.Add(new TextBlock
+            {
+                Text = periodSubtitle,
+                FontSize = 12,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+            });
+        }
 
         Button CreatePeriodPill(string label, bool targetMonth)
         {
@@ -1398,6 +1411,19 @@ public sealed partial class MainWindow : Window
             "Rutina o notas en Markdown (# Título, **negrita**, - [ ] tarea)...",
             MinimalMarkdownRenderer.NormalizeLineEndings(existing?.MarkdownContent),
             multiline: true);
+
+        bool markdownFocusedOnce = false;
+        markdownBox.GotFocus += (_, _) =>
+        {
+            if (markdownFocusedOnce) return;
+            markdownFocusedOnce = true;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                int end = markdownBox.Text?.Length ?? 0;
+                markdownBox.SelectionStart = end;
+                markdownBox.SelectionLength = 0;
+            });
+        };
 
         var markdownSlot = new Border
         {

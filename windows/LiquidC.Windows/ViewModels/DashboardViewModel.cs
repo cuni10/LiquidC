@@ -140,10 +140,10 @@ public sealed class GridCellViewModel : ObservableObject
     public static readonly SolidColorBrush FutureBorderBrush = new(Color.FromArgb(0, 0, 0, 0));
     public static readonly SolidColorBrush PastBorderBrush = new(Color.FromArgb(18, 255, 255, 255));
 
-    public static readonly SolidColorBrush FutureLetterBrush = new(Color.FromArgb(72, 148, 153, 166));
+    public static readonly SolidColorBrush FutureLetterBrush = new(Color.FromArgb(200, 210, 216, 228));
     public static readonly SolidColorBrush DarkLetterBrush = new(Color.FromArgb(235, 13, 14, 18));
     public static readonly SolidColorBrush BrightLetterBrush = new(Color.FromArgb(235, 242, 244, 247));
-    public static readonly SolidColorBrush MutedLetterBrush = new(Color.FromArgb(165, 148, 153, 166));
+    public static readonly SolidColorBrush MutedLetterBrush = new(Color.FromArgb(185, 180, 186, 200));
 
     public static readonly SolidColorBrush FutureFillBrush = new(Color.FromArgb(105, 30, 33, 41));
     public static readonly SolidColorBrush EmptyPastFillBrush = new(Color.FromArgb(255, 44, 48, 61));
@@ -547,13 +547,13 @@ public sealed class DashboardViewModel : ObservableObject
     private int _statsWeekOffset;
     private int _statsMonthOffset;
 
-    public string TodayShortDateLabel
+    public string TodayWeekdayLabel
     {
         get
         {
             DateOnly today = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
             var es = CultureInfo.GetCultureInfo("es-ES");
-            string raw = today.ToDateTime(TimeOnly.MinValue).ToString("ddd d MMM", es).Replace(".", string.Empty);
+            string raw = today.ToDateTime(TimeOnly.MinValue).ToString("dddd", es);
             return string.IsNullOrEmpty(raw) ? raw : char.ToUpper(raw[0], es) + raw[1..];
         }
     }
@@ -911,7 +911,7 @@ public sealed class DashboardViewModel : ObservableObject
             daysCount = DateTime.DaysInMonth(startDate.Year, startDate.Month);
             string rawTitle = startDate.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy", es);
             periodTitle = string.IsNullOrEmpty(rawTitle) ? rawTitle : char.ToUpper(rawTitle[0], es) + rawTitle[1..];
-            periodSubtitle = _statsMonthOffset == 0 ? $"Mes actual (1 – {daysCount})" : $"Mes calendario (1 – {daysCount})";
+            periodSubtitle = _statsMonthOffset == 0 ? "Este mes" : string.Empty;
             canGoNext = _statsMonthOffset < 0;
         }
         else
@@ -923,7 +923,7 @@ public sealed class DashboardViewModel : ObservableObject
             string s1 = startDate.ToDateTime(TimeOnly.MinValue).ToString("d MMM", es).Replace(".", string.Empty);
             string s2 = endDate.ToDateTime(TimeOnly.MinValue).ToString("d MMM", es).Replace(".", string.Empty);
             periodTitle = $"{s1} – {s2}";
-            periodSubtitle = _statsWeekOffset == 0 ? "Semana actual (Lun – Dom)" : "Semana calendario (Lun – Dom)";
+            periodSubtitle = _statsWeekOffset == 0 ? "Esta semana" : string.Empty;
             canGoNext = _statsWeekOffset < 0;
         }
 

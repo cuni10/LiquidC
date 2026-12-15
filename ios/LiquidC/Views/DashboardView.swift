@@ -96,9 +96,19 @@ struct DashboardView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 64)
+                    .padding(.top, isShowingStats ? 12 : 64)
                     .padding(.bottom, 96)
                 }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 32, coordinateSpace: .local)
+                        .onEnded { value in
+                            guard store.draggingCategoryId == nil else { return }
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            guard abs(dx) > 60 && abs(dx) > abs(dy) * 1.6 else { return }
+                            switchPanelBySwipe(step: dx < 0 ? 1 : -1)
+                        }
+                )
                 .onScrollGeometryChange(for: ScrollBarMetrics.self) { geo in
                     let rawY = (geo.contentOffset.y + geo.contentInsets.top).rounded()
                     let scrollableHeight = max(
@@ -127,8 +137,9 @@ struct DashboardView: View {
                         return
                     }
 
-                    if metrics.offsetY >= metrics.maxOffsetY {
-                        scrollTracker.lastY = metrics.maxOffsetY
+                    let bottomGuard = max(0, metrics.maxOffsetY - 26)
+                    if metrics.offsetY >= bottomGuard {
+                        scrollTracker.lastY = min(metrics.offsetY, metrics.maxOffsetY)
                         return
                     }
 
@@ -151,7 +162,7 @@ struct DashboardView: View {
                             scrollTracker.lastToggleTime = now
                         }
                         scrollTracker.lastY = metrics.offsetY
-                    } else if delta < -16 {
+                    } else if delta < -22 {
                         if isBottomBarCompact && (now - scrollTracker.lastToggleTime) > 0.16 {
                             withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 isBottomBarCompact = false
@@ -168,6 +179,7 @@ struct DashboardView: View {
                     return false
                 }
                 .overlay(alignment: .top) {
+                    let hideTop = isShowingStats || isBottomBarCompact
                     LiquidGlassTopBar(
                         store: store,
                         onOpenNewActivity: {
@@ -176,10 +188,10 @@ struct DashboardView: View {
                         },
                         onOpenSettings: { isShowingSettings = true }
                     )
-                    .offset(y: isBottomBarCompact ? -84 : 0)
-                    .opacity(isBottomBarCompact ? 0 : 1)
-                    .allowsHitTesting(!isBottomBarCompact)
-                    .animation(.spring(response: 0.30, dampingFraction: 0.85), value: isBottomBarCompact)
+                    .offset(y: hideTop ? -84 : 0)
+                    .opacity(hideTop ? 0 : 1)
+                    .allowsHitTesting(!hideTop)
+                    .animation(.spring(response: 0.30, dampingFraction: 0.85), value: hideTop)
                 }
                 .overlay(alignment: .bottom) {
                     LiquidGlassBottomBar(
@@ -232,6 +244,48 @@ struct DashboardView: View {
             if let date = inspectedHistoryDate {
                 let names = store.completedActivityNames(on: date)
                 Text(names.isEmpty ? "—" : "• " + names.joined(separator: "\n• "))
+            }
+        }
+    }
+
+    private func switchPanelBySwipe(step: Int) {
+        enum PanelSlot: Equatable {
+            case all
+            case category(String)
+            case stats
+        }
+
+        var slots: [PanelSlot] = [.all]
+        slots.append(contentsOf: store.bottomBarCategories.map { .category($0.id) })
+        slots.append(.stats)
+
+        let currentSlot: PanelSlot
+        if isShowingStats {
+            currentSlot = .stats
+        } else if let filterId = store.activeCategoryFilterId {
+            currentSlot = .category(filterId)
+        } else {
+            currentSlot = .all
+        }
+
+        guard let currentIdx = slots.firstIndex(of: currentSlot) else { return }
+        let nextIdx = max(0, min(slots.count - 1, currentIdx + step))
+        guard nextIdx != currentIdx else { return }
+
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.snappy(duration: 0.22)) {
+            isBottomBarCompact = false
+            switch slots[nextIdx] {
+            case .all:
+                isShowingStats = false
+                store.toggleCategoryFilter(nil)
+            case .category(let catId):
+                isShowingStats = false
+                if store.activeCategoryFilterId != catId {
+                    store.toggleCategoryFilter(catId)
+                }
+            case .stats:
+                isShowingStats = true
             }
         }
     }

@@ -1,5 +1,81 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
+
+@MainActor
+private struct SmartMarkdownTextView: UIViewRepresentable {
+    @Binding var text: String
+    var onFocusChanged: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.delegate = context.coordinator
+        tv.backgroundColor = .clear
+        tv.font = UIFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
+        tv.textColor = UIColor(Color.onSurface)
+        tv.tintColor = UIColor(Color.neonLime)
+        tv.isScrollEnabled = true
+        tv.alwaysBounceVertical = true
+        tv.keyboardAppearance = .dark
+        tv.keyboardDismissMode = .interactive
+        tv.autocapitalizationType = .sentences
+        tv.autocorrectionType = .default
+        tv.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 38, right: 8)
+        tv.text = text
+        return tv
+    }
+
+    func updateUIView(_ uiView: UITextView, context: Context) {
+        context.coordinator.parent = self
+        if uiView.text != text {
+            let previousRange = uiView.selectedRange
+            uiView.text = text
+            let len = (uiView.text as NSString).length
+            uiView.selectedRange = NSRange(location: min(previousRange.location, len), length: 0)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: SmartMarkdownTextView
+        var hasFocusedOnce = false
+
+        init(_ parent: SmartMarkdownTextView) {
+            self.parent = parent
+        }
+
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            parent.onFocusChanged(true)
+            if !hasFocusedOnce {
+                hasFocusedOnce = true
+                DispatchQueue.main.async {
+                    let end = (textView.text as NSString).length
+                    textView.selectedRange = NSRange(location: end, length: 0)
+                    textView.scrollRangeToVisible(textView.selectedRange)
+                }
+            }
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            parent.onFocusChanged(false)
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            parent.text = textView.text ?? ""
+            textView.scrollRangeToVisible(textView.selectedRange)
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            if textView.isFirstResponder {
+                textView.scrollRangeToVisible(textView.selectedRange)
+            }
+        }
+    }
+}
 
 private enum ActivityEditorMode: String, CaseIterable, Sendable {
     case activity = "Actividad"
@@ -24,6 +100,7 @@ struct ActivityEditorSheet: View {
 
     @State private var markdownContent: String = ""
     @State private var isPreviewingMarkdown: Bool = false
+    @State private var isMarkdownFocused: Bool = false
     @State private var attachments: [AttachmentItem] = []
     @State private var isShowingFileImporter = false
     @State private var uploadStatus: String = ""
@@ -56,27 +133,57 @@ struct ActivityEditorSheet: View {
                 )
                 .ignoresSafeArea()
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    GlassEffectContainer(spacing: 14) {
-                        VStack(spacing: 14) {
-                            if showModeSwitcher {
-                                modeSwitcherBar
-                            }
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        GlassEffectContainer(spacing: 14) {
+                            VStack(spacing: 14) {
+                                if showModeSwitcher {
+                                    modeSwitcherBar
+                                }
 
-                            if mode == .activity {
-                                activityModeContent
-                            } else {
-                                categoryModeContent
+                                if mode == .activity {
+                                    activityModeContent
+                                } else {
+                                    categoryModeContent
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                        }
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: isMarkdownFocused) { _, focused in
+                        if focused {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    scrollProxy.scrollTo("markdownEditorCard", anchor: .top)
+                                }
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
                     }
                 }
             }
             .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    if mode == .activity && isMarkdownFocused && !isPreviewingMarkdown {
+                        Button {
+                            let normalized = MinimalMarkdownView.normalizeLineEndings(markdownContent)
+                            let prefix = normalized.isEmpty || normalized.hasSuffix("\n") ? "" : "\n"
+                            markdownContent = normalized + prefix + "- [ ] "
+                        } label: {
+                            Label("Checkbox", systemImage: "checklist")
+                                .foregroundStyle(Color.neonLime)
+                        }
+                    }
+                    Spacer()
+                    Button("Listo") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.neonLime)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(mode == .category ? "Cerrar" : "Cancelar") { dismiss() }
                         .foregroundStyle(Color.onSurfaceVariant)
@@ -331,20 +438,23 @@ struct ActivityEditorSheet: View {
                             .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
                     )
                 } else {
-                    TextEditor(text: $markdownContent)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 150)
-                        .font(.system(size: 13.5, design: .monospaced))
-                        .foregroundStyle(Color.onSurface)
-                        .padding(8)
-                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-                        )
+                    SmartMarkdownTextView(text: $markdownContent) { focused in
+                        isMarkdownFocused = focused
+                    }
+                    .frame(height: 240)
+                    .padding(6)
+                    .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(
+                                isMarkdownFocused ? Color.neonLime.opacity(0.55) : Color.white.opacity(0.08),
+                                lineWidth: 1
+                            )
+                    )
                 }
             }
         }
+        .id("markdownEditorCard")
 
         editorCard(title: "ADJUNTOS") {
             VStack(alignment: .leading, spacing: 10) {

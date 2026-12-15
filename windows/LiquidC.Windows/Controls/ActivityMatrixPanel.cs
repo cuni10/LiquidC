@@ -28,8 +28,8 @@ public sealed class ActivityMatrixPanel : Panel
 
     private static readonly Color NeonLime = Color.FromArgb(255, 184, 245, 0);
     private static readonly Color DarkGap = Color.FromArgb(245, 13, 14, 18);
-    private static readonly Color FutureBase = Color.FromArgb(105, 30, 33, 41);
     private static readonly Color EmptyPastBase = Color.FromArgb(255, 44, 48, 61);
+    private static readonly Color FutureBase = EmptyPastBase;
     private static readonly Color Level1Base = Color.FromArgb(90, 184, 245, 0);
     private static readonly Color Level2Base = Color.FromArgb(148, 184, 245, 0);
     private static readonly Color Level3Base = Color.FromArgb(204, 184, 245, 0);
