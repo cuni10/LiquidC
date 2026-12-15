@@ -96,7 +96,7 @@ struct DashboardView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .padding(.top, 64)
                     .padding(.bottom, 96)
                 }
                 .onScrollGeometryChange(for: ScrollBarMetrics.self) { geo in
@@ -167,7 +167,7 @@ struct DashboardView: View {
                     store.finishCategoryDrag()
                     return false
                 }
-                .safeAreaInset(edge: .top, spacing: 0) {
+                .overlay(alignment: .top) {
                     LiquidGlassTopBar(
                         store: store,
                         onOpenNewActivity: {
@@ -176,6 +176,10 @@ struct DashboardView: View {
                         },
                         onOpenSettings: { isShowingSettings = true }
                     )
+                    .offset(y: isBottomBarCompact ? -84 : 0)
+                    .opacity(isBottomBarCompact ? 0 : 1)
+                    .allowsHitTesting(!isBottomBarCompact)
+                    .animation(.spring(response: 0.30, dampingFraction: 0.85), value: isBottomBarCompact)
                 }
                 .overlay(alignment: .bottom) {
                     LiquidGlassBottomBar(

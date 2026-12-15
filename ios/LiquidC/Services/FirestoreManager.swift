@@ -197,9 +197,91 @@ final class FirestoreManager: ObservableObject {
         let ratio: Double
     }
 
-    func activityStats(days: Int) -> (items: [ActivityStatEntry], totalCompletions: Int, activeDays: Int, topName: String) {
-        let cal = Calendar.current
+    func activityStatsForWeek(weekOffset: Int) -> (
+        items: [ActivityStatEntry],
+        totalCompletions: Int,
+        activeDays: Int,
+        totalDays: Int,
+        topName: String,
+        title: String,
+        subtitle: String
+    ) {
+        var cal = Calendar(identifier: .iso8601)
+        cal.timeZone = .current
+        cal.firstWeekday = 2
+
         let today = LogicalDateService.logicalToday(rolloverHour: config.dayRolloverHour)
+        let currentMonday = LogicalDateService.startOfWeekMonday(for: today)
+        let targetMonday = cal.date(byAdding: .day, value: weekOffset * 7, to: currentMonday) ?? currentMonday
+        let targetSunday = cal.date(byAdding: .day, value: 6, to: targetMonday) ?? targetMonday
+
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "es_ES")
+        fmt.dateFormat = "d MMM"
+        let startStr = fmt.string(from: targetMonday).replacingOccurrences(of: ".", with: "")
+        let endStr = fmt.string(from: targetSunday).replacingOccurrences(of: ".", with: "")
+        let title = "\(startStr) – \(endStr)"
+        let subtitle = weekOffset == 0 ? "Semana actual (Lun – Dom)" : "Semana calendario (Lun – Dom)"
+
+        return computeActivityStats(
+            startDate: targetMonday,
+            daysCount: 7,
+            calendar: cal,
+            title: title,
+            subtitle: subtitle
+        )
+    }
+
+    func activityStatsForMonth(monthOffset: Int) -> (
+        items: [ActivityStatEntry],
+        totalCompletions: Int,
+        activeDays: Int,
+        totalDays: Int,
+        topName: String,
+        title: String,
+        subtitle: String
+    ) {
+        var cal = Calendar(identifier: .iso8601)
+        cal.timeZone = .current
+        cal.firstWeekday = 2
+
+        let today = LogicalDateService.logicalToday(rolloverHour: config.dayRolloverHour)
+        let comps = cal.dateComponents([.year, .month], from: today)
+        let firstOfCurrent = cal.date(from: comps) ?? today
+        let firstOfTarget = cal.date(byAdding: .month, value: monthOffset, to: firstOfCurrent) ?? firstOfCurrent
+        let daysInMonth = cal.range(of: .day, in: .month, for: firstOfTarget)?.count ?? 30
+
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "es_ES")
+        fmt.dateFormat = "MMMM yyyy"
+        let rawTitle = fmt.string(from: firstOfTarget)
+        let title = rawTitle.prefix(1).uppercased() + rawTitle.dropFirst()
+        let subtitle = monthOffset == 0 ? "Mes actual (1 – \(daysInMonth))" : "Mes calendario (1 – \(daysInMonth))"
+
+        return computeActivityStats(
+            startDate: firstOfTarget,
+            daysCount: daysInMonth,
+            calendar: cal,
+            title: title,
+            subtitle: subtitle
+        )
+    }
+
+    private func computeActivityStats(
+        startDate: Date,
+        daysCount: Int,
+        calendar: Calendar,
+        title: String,
+        subtitle: String
+    ) -> (
+        items: [ActivityStatEntry],
+        totalCompletions: Int,
+        activeDays: Int,
+        totalDays: Int,
+        topName: String,
+        title: String,
+        subtitle: String
+    ) {
         let activeActs = activities.filter { !$0.isArchived }.sorted { $0.order < $1.order }
         let catMap = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
 
@@ -211,8 +293,8 @@ final class FirestoreManager: ObservableObject {
         var totalCompletions = 0
         var activeDays = 0
 
-        for offset in 0..<max(1, days) {
-            guard let date = cal.date(byAdding: .day, value: -offset, to: today) else { continue }
+        for offset in 0..<max(1, daysCount) {
+            guard let date = calendar.date(byAdding: .day, value: offset, to: startDate) else { continue }
             let ym = LogicalDateService.yearMonthKey(from: date)
             let dk = LogicalDateService.dayKey(from: date)
             let ids = monthlyLogs[ym]?.days[dk] ?? []
@@ -246,7 +328,7 @@ final class FirestoreManager: ObservableObject {
         }
 
         let topName = entries.first(where: { $0.count > 0 })?.name ?? "—"
-        return (entries, totalCompletions, activeDays, topName)
+        return (entries, totalCompletions, activeDays, daysCount, topName, title, subtitle)
     }
 
     func activeActivities(for categoryId: String) -> [ActivityItem] {

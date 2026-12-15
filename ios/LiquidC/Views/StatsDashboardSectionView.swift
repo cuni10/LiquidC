@@ -3,26 +3,23 @@ import SwiftUI
 private enum StatsPeriod: String, CaseIterable, Sendable {
     case week = "Semana"
     case month = "Mes"
-
-    var daysCount: Int {
-        self == .week ? 7 : 30
-    }
-
-    var subtitle: String {
-        self == .week ? "Últimos 7 días" : "Últimos 30 días"
-    }
 }
 
-/// Vista de estadísticas semanales y mensuales con ranking de actividades y barras proporcionales.
+/// Vista de estadísticas por semana calendario (Lunes a Domingo) o mes calendario (Noviembre, Diciembre, ...).
 struct StatsDashboardSectionView: View {
     @ObservedObject var store: FirestoreManager
     @State private var period: StatsPeriod = .week
+    @State private var weekOffset: Int = 0
+    @State private var monthOffset: Int = 0
 
     var body: some View {
-        let stats = store.activityStats(days: period.daysCount)
+        let stats = period == .week
+            ? store.activityStatsForWeek(weekOffset: weekOffset)
+            : store.activityStatsForMonth(monthOffset: monthOffset)
+        let canGoNext = period == .week ? weekOffset < 0 : monthOffset < 0
 
         VStack(spacing: 16) {
-            // Cabecera con selector Semana / Mes
+            // Cabecera con selector Semana / Mes y navegación < >
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     HStack(spacing: 8) {
@@ -35,7 +32,7 @@ struct StatsDashboardSectionView: View {
 
                     Spacer()
 
-                    Text(period.subtitle)
+                    Text(stats.subtitle)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(Color.onSurfaceVariant)
                 }
@@ -65,6 +62,48 @@ struct StatsDashboardSectionView: View {
                 .padding(4)
                 .background(Color.white.opacity(0.05), in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+
+                HStack(spacing: 10) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.snappy(duration: 0.18)) {
+                            if period == .week { weekOffset -= 1 } else { monthOffset -= 1 }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color.onSurface)
+                            .frame(width: 32, height: 32)
+                            .background(Color.white.opacity(0.06), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.09), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Text(stats.title)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color.onSurface)
+
+                    Spacer()
+
+                    Button {
+                        guard canGoNext else { return }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.snappy(duration: 0.18)) {
+                            if period == .week { weekOffset = min(0, weekOffset + 1) } else { monthOffset = min(0, monthOffset + 1) }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(canGoNext ? Color.onSurface : Color.onSurfaceVariant.opacity(0.35))
+                            .frame(width: 32, height: 32)
+                            .background(Color.white.opacity(canGoNext ? 0.06 : 0.03), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(canGoNext ? 0.09 : 0.04), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canGoNext)
+                }
             }
             .padding(16)
             .background(Color.liquidCardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -76,7 +115,7 @@ struct StatsDashboardSectionView: View {
             // KPIs
             HStack(spacing: 10) {
                 kpiTile(title: "COMPLETADAS", value: "\(stats.totalCompletions)", accent: true)
-                kpiTile(title: "DÍAS ACTIVOS", value: "\(stats.activeDays)/\(period.daysCount)", accent: false)
+                kpiTile(title: "DÍAS ACTIVOS", value: "\(stats.activeDays)/\(stats.totalDays)", accent: false)
                 kpiTile(title: "TOP", value: stats.topName, accent: false)
             }
 

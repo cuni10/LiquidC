@@ -10,7 +10,7 @@ struct LiquidGlassBottomBar: View {
 
     private var buttonSize: CGFloat { isCompact ? 34 : 44 }
     private var iconSize: CGFloat { isCompact ? 15.5 : 19.5 }
-    private var itemSpacing: CGFloat { isCompact ? 11 : 16 }
+    private var itemSpacing: CGFloat { isCompact ? 10 : 14 }
     private var capsuleHorizontalPadding: CGFloat { isCompact ? 10 : 12 }
     private var capsuleVerticalPadding: CGFloat { isCompact ? 4 : 6 }
 
@@ -62,6 +62,10 @@ struct LiquidGlassBottomBar: View {
                     }
                     .accessibilityLabel(category.name)
                 }
+
+                Capsule()
+                    .fill(Color.white.opacity(0.22))
+                    .frame(width: 1.5, height: isCompact ? 16 : 22)
 
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()

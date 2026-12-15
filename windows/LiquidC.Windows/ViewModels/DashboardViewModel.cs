@@ -544,6 +544,19 @@ public sealed class DashboardViewModel : ObservableObject
     public SolidColorBrush YesterdayPillForeground => IsYesterdaySelected ? NeonLimeBrush : MutedBrush;
     private bool _isStatsViewActive;
     private bool _statsPeriodIsMonth;
+    private int _statsWeekOffset;
+    private int _statsMonthOffset;
+
+    public string TodayShortDateLabel
+    {
+        get
+        {
+            DateOnly today = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
+            var es = CultureInfo.GetCultureInfo("es-ES");
+            string raw = today.ToDateTime(TimeOnly.MinValue).ToString("ddd d MMM", es).Replace(".", string.Empty);
+            return string.IsNullOrEmpty(raw) ? raw : char.ToUpper(raw[0], es) + raw[1..];
+        }
+    }
 
     public bool IsStatsViewActive
     {
@@ -858,10 +871,62 @@ public sealed class DashboardViewModel : ObservableObject
         StatsPeriodIsMonth = isMonth;
     }
 
-    public (List<ActivityStatBarItem> Items, int TotalCompletions, int ActiveDays, string TopActivityName, string PeriodSubtitle) BuildActivityStats(bool isMonth)
+    public void StepStatsPeriod(int delta)
     {
-        int daysCount = isMonth ? 30 : 7;
+        if (StatsPeriodIsMonth)
+        {
+            int next = Math.Min(0, _statsMonthOffset + delta);
+            if (next != _statsMonthOffset)
+            {
+                _statsMonthOffset = next;
+                StatsUpdated?.Invoke();
+            }
+        }
+        else
+        {
+            int next = Math.Min(0, _statsWeekOffset + delta);
+            if (next != _statsWeekOffset)
+            {
+                _statsWeekOffset = next;
+                StatsUpdated?.Invoke();
+            }
+        }
+    }
+
+    public (List<ActivityStatBarItem> Items, int TotalCompletions, int ActiveDays, int TotalDays, string TopActivityName, string PeriodTitle, string PeriodSubtitle, bool CanGoNext) BuildActivityStats(bool isMonth)
+    {
         DateOnly today = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
+        var es = CultureInfo.GetCultureInfo("es-ES");
+
+        DateOnly startDate;
+        int daysCount;
+        string periodTitle;
+        string periodSubtitle;
+        bool canGoNext;
+
+        if (isMonth)
+        {
+            var firstOfCurrent = new DateOnly(today.Year, today.Month, 1);
+            startDate = firstOfCurrent.AddMonths(_statsMonthOffset);
+            daysCount = DateTime.DaysInMonth(startDate.Year, startDate.Month);
+            string rawTitle = startDate.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy", es);
+            periodTitle = string.IsNullOrEmpty(rawTitle) ? rawTitle : char.ToUpper(rawTitle[0], es) + rawTitle[1..];
+            periodSubtitle = _statsMonthOffset == 0 ? $"Mes actual (1 – {daysCount})" : $"Mes calendario (1 – {daysCount})";
+            canGoNext = _statsMonthOffset < 0;
+        }
+        else
+        {
+            DateOnly currentMonday = LogicalDateService.GetStartOfWeekMonday(today);
+            startDate = currentMonday.AddDays(_statsWeekOffset * 7);
+            DateOnly endDate = startDate.AddDays(6);
+            daysCount = 7;
+            string s1 = startDate.ToDateTime(TimeOnly.MinValue).ToString("d MMM", es).Replace(".", string.Empty);
+            string s2 = endDate.ToDateTime(TimeOnly.MinValue).ToString("d MMM", es).Replace(".", string.Empty);
+            periodTitle = $"{s1} – {s2}";
+            periodSubtitle = _statsWeekOffset == 0 ? "Semana actual (Lun – Dom)" : "Semana calendario (Lun – Dom)";
+            canGoNext = _statsWeekOffset < 0;
+        }
+
         var activeActs = _snapshot.Activities.Where(a => !a.IsArchived).OrderBy(a => a.Order).ToList();
         var catMap = _snapshot.Categories.ToDictionary(c => c.Id, c => c);
 
@@ -875,7 +940,7 @@ public sealed class DashboardViewModel : ObservableObject
         int activeDays = 0;
         for (int offset = 0; offset < daysCount; offset++)
         {
-            DateOnly day = today.AddDays(-offset);
+            DateOnly day = startDate.AddDays(offset);
             HashSet<string> completed = GetCompletedActivityIdsForDate(day);
             int dayActiveCount = 0;
             foreach (string id in completed)
@@ -913,8 +978,7 @@ public sealed class DashboardViewModel : ObservableObject
             .ToList();
 
         string topName = items.FirstOrDefault(x => x.Count > 0)?.Name ?? "—";
-        string subtitle = isMonth ? "Últimos 30 días" : "Últimos 7 días";
-        return (items, totalCompletions, activeDays, topName, subtitle);
+        return (items, totalCompletions, activeDays, daysCount, topName, periodTitle, periodSubtitle, canGoNext);
     }
 
     public async Task ForceCloudSyncAsync()

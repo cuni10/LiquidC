@@ -17,6 +17,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.Storage.Pickers;
@@ -837,19 +838,78 @@ public sealed partial class MainWindow : Window
     private void OnSelectYesterdayClick(object sender, RoutedEventArgs e)
         => ViewModel.SelectYesterday();
 
+    private double _lastWorkspaceScrollY;
+    private bool _isTopHeaderHidden;
+
+    private void OnWorkspaceScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
+    {
+        double y = WorkspaceScrollViewer.VerticalOffset;
+        if (y <= 20)
+        {
+            SetTopHeaderHidden(false);
+            _lastWorkspaceScrollY = y;
+            return;
+        }
+
+        double delta = y - _lastWorkspaceScrollY;
+        if (delta > 14 && y > 48)
+        {
+            SetTopHeaderHidden(true);
+            _lastWorkspaceScrollY = y;
+        }
+        else if (delta < -14)
+        {
+            SetTopHeaderHidden(false);
+            _lastWorkspaceScrollY = y;
+        }
+    }
+
+    private void SetTopHeaderHidden(bool hide)
+    {
+        if (_isTopHeaderHidden == hide) return;
+        _isTopHeaderHidden = hide;
+
+        TopHeaderBarGrid.IsHitTestVisible = !hide;
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = new Duration(TimeSpan.FromMilliseconds(220));
+
+        var opAnim = new DoubleAnimation { To = hide ? 0.0 : 1.0, Duration = dur, EasingFunction = easing };
+        Storyboard.SetTarget(opAnim, TopHeaderBarGrid);
+        Storyboard.SetTargetProperty(opAnim, "Opacity");
+
+        var yAnim = new DoubleAnimation { To = hide ? -78.0 : 0.0, Duration = dur, EasingFunction = easing };
+        Storyboard.SetTarget(yAnim, TopHeaderTranslate);
+        Storyboard.SetTargetProperty(yAnim, "Y");
+
+        var edgeAnim = new DoubleAnimation { To = hide ? 0.0 : 1.0, Duration = dur, EasingFunction = easing };
+        Storyboard.SetTarget(edgeAnim, TopEdgeBlurHost);
+        Storyboard.SetTargetProperty(edgeAnim, "Opacity");
+
+        var sb = new Storyboard();
+        sb.Children.Add(opAnim);
+        sb.Children.Add(yAnim);
+        sb.Children.Add(edgeAnim);
+        sb.Begin();
+    }
+
     private void OnClearCategoryFilterClick(object sender, RoutedEventArgs e)
-        => ViewModel.ToggleCategoryFilter(null);
+    {
+        SetTopHeaderHidden(false);
+        ViewModel.ToggleCategoryFilter(null);
+    }
 
     private void OnCategoryHeaderFilterClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string categoryId })
         {
+            SetTopHeaderHidden(false);
             ViewModel.ToggleCategoryFilter(categoryId);
         }
     }
 
     private void OnToggleStatsViewClick(object sender, RoutedEventArgs e)
     {
+        SetTopHeaderHidden(false);
         ViewModel.ToggleStatsView();
         WorkspaceScrollViewer.ChangeView(0, 0, 1, disableAnimation: true);
     }
@@ -858,7 +918,7 @@ public sealed partial class MainWindow : Window
     {
         StatsContentPanel.Children.Clear();
         bool isMonth = ViewModel.StatsPeriodIsMonth;
-        var (items, totalCompletions, activeDays, topName, periodSubtitle) = ViewModel.BuildActivityStats(isMonth);
+        var (items, totalCompletions, activeDays, totalDays, topName, periodTitle, periodSubtitle, canGoNext) = ViewModel.BuildActivityStats(isMonth);
 
         var headerGrid = new Grid { ColumnSpacing = 12 };
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -922,14 +982,66 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(toggleBorder, 1);
         headerGrid.Children.Add(titleStack);
         headerGrid.Children.Add(toggleBorder);
+
+        var navRow = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        navRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        navRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        navRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var prevBtn = new Button
+        {
+            Width = 30,
+            Height = 30,
+            Padding = new Thickness(0),
+            Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
+            Background = new SolidColorBrush(ColorHelper.FromArgb(26, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(40, 255, 255, 255)),
+            Content = CreateSolarIconElement("M14.5 6L8.5 12L14.5 18", ColorHelper.FromArgb(255, 242, 244, 247), 14, 1.8)
+        };
+        prevBtn.Click += (_, _) => ViewModel.StepStatsPeriod(-1);
+
+        var periodTitleBlock = new TextBlock
+        {
+            Text = periodTitle,
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var nextBtn = new Button
+        {
+            Width = 30,
+            Height = 30,
+            Padding = new Thickness(0),
+            IsEnabled = canGoNext,
+            Style = (Style)Application.Current.Resources["LiquidCircleButtonStyle"],
+            Background = new SolidColorBrush(ColorHelper.FromArgb(canGoNext ? (byte)26 : (byte)12, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(canGoNext ? (byte)40 : (byte)18, 255, 255, 255)),
+            Content = CreateSolarIconElement("M9.5 6L15.5 12L9.5 18", ColorHelper.FromArgb(255, 242, 244, 247), 14, 1.8)
+        };
+        nextBtn.Click += (_, _) => ViewModel.StepStatsPeriod(1);
+
+        Grid.SetColumn(prevBtn, 0);
+        Grid.SetColumn(periodTitleBlock, 1);
+        Grid.SetColumn(nextBtn, 2);
+        navRow.Children.Add(prevBtn);
+        navRow.Children.Add(periodTitleBlock);
+        navRow.Children.Add(nextBtn);
+
+        var headerContainer = new StackPanel { Spacing = 2 };
+        headerContainer.Children.Add(headerGrid);
+        headerContainer.Children.Add(navRow);
+
         StatsContentPanel.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(24),
             Background = (Brush)Application.Current.Resources["SurfaceContainerBrush"],
             BorderBrush = (Brush)Application.Current.Resources["OutlineVariantBrush"],
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(20, 16, 20, 16),
-            Child = headerGrid
+            Padding = new Thickness(20, 16, 20, 14),
+            Child = headerContainer
         });
 
         var kpiGrid = new Grid { ColumnSpacing = 14 };
@@ -968,7 +1080,7 @@ public sealed partial class MainWindow : Window
         }
 
         var kpi1 = BuildKpiCard("Completadas", totalCompletions.ToString(), accent: true);
-        var kpi2 = BuildKpiCard("Días activos", $"{activeDays}/{(isMonth ? 30 : 7)}");
+        var kpi2 = BuildKpiCard("Días activos", $"{activeDays}/{totalDays}");
         var kpi3 = BuildKpiCard("Más realizada", topName);
         Grid.SetColumn(kpi1, 0);
         Grid.SetColumn(kpi2, 1);
