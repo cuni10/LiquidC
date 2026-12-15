@@ -8,6 +8,7 @@ struct AuthSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var categoryPendingArchive: CategoryItem? = nil
+    @State private var isShowingArchivedSheet = false
 
     var body: some View {
         NavigationStack {
@@ -68,10 +69,12 @@ struct AuthSettingsSheet: View {
                                 }
                             }
 
-                            // SECCIÓN 2: MENÚ INFERIOR E ÍCONOS
-                            settingsCard(title: "MENÚ INFERIOR E ÍCONOS") {
+                            // SECCIÓN 2: MENÚ INFERIOR E ÍCONOS (máx. 3 categorías + Todas + Estadísticas = 5)
+                            settingsCard(title: "MENÚ INFERIOR (MÁX. 5 ÍCONOS · \(store.bottomBarEnabledCount)/3 CAT.)") {
                                 VStack(spacing: 10) {
                                     ForEach(store.activeCategories) { cat in
+                                        let isEnabled = store.isCategoryInBottomBar(cat.id)
+                                        let limitReached = !isEnabled && store.bottomBarEnabledCount >= FirestoreManager.maxBottomBarCategories
                                         HStack(spacing: 12) {
                                             Button {
                                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -97,12 +100,13 @@ struct AuthSettingsSheet: View {
                                             Toggle(
                                                 "",
                                                 isOn: Binding(
-                                                    get: { store.isCategoryInBottomBar(cat.id) },
+                                                    get: { isEnabled },
                                                     set: { _ in store.toggleBottomBarCategory(cat.id) }
                                                 )
                                             )
                                             .labelsHidden()
                                             .tint(Color.neonLime)
+                                            .disabled(limitReached)
 
                                             Button {
                                                 UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
@@ -129,7 +133,32 @@ struct AuthSettingsSheet: View {
                                 }
                             }
 
-                            // SECCIÓN 3: CUENTA Y SINCRONIZACIÓN
+                            // SECCIÓN 3: ELEMENTOS ARCHIVADOS
+                            let archivedTotal = store.archivedCategories.count + store.archivedActivities.count
+                            settingsCard(title: "ELEMENTOS ARCHIVADOS") {
+                                Button {
+                                    isShowingArchivedSheet = true
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "archivebox")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(Color.neonLime)
+                                        Text(archivedTotal > 0 ? "Ver archivados (\(archivedTotal))" : "Ver elementos archivados")
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(Color.neonLime)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(Color.onSurfaceVariant)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 11)
+                                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 14))
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            // SECCIÓN 4: CUENTA Y SINCRONIZACIÓN
                             settingsCard(title: "CUENTA Y SINCRONIZACIÓN") {
                                 VStack(spacing: 12) {
                                     HStack(spacing: 10) {
@@ -204,6 +233,9 @@ struct AuthSettingsSheet: View {
                         wallpaperStore.saveWallpaperData(data)
                     }
                 }
+            }
+            .sheet(isPresented: $isShowingArchivedSheet) {
+                ArchivedItemsSheet(store: store)
             }
             .alert(
                 "Archivar categoría",

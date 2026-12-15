@@ -22,6 +22,7 @@ struct DashboardView: View {
     @State private var isCreatingNewActivity = false
     @State private var preselectedCategoryIdForNew: String? = nil
     @State private var isShowingSettings = false
+    @State private var isShowingStats = false
     @State private var isBottomBarCompact = false
     @State private var scrollTracker = ScrollDirectionTracker()
     @State private var inspectedHistoryDate: Date?
@@ -64,30 +65,34 @@ struct DashboardView: View {
             } else if store.isLoggedIn {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 16) {
-                        ProgressiveGitHubGridView(store: store) { pastDate in
-                            inspectedHistoryDate = pastDate
-                            isShowingHistoryAlert = true
-                        }
+                        if isShowingStats {
+                            StatsDashboardSectionView(store: store)
+                        } else {
+                            ProgressiveGitHubGridView(store: store) { pastDate in
+                                inspectedHistoryDate = pastDate
+                                isShowingHistoryAlert = true
+                            }
 
-                        ForEach(store.visibleDashboardCategories) { category in
-                            categorySection(for: category)
-                                .opacity(store.draggingCategoryId == category.id ? 0.55 : 1.0)
-                                .onDrag {
-                                    store.draggingCategoryId = category.id
-                                    let provider = LifecycleItemProvider(object: category.id as NSString)
-                                    let sourceId = category.id
-                                    let storeRef = store
-                                    provider.onEnd = {
-                                        Task { @MainActor in
-                                            storeRef.finishCategoryDrag(expectedSourceId: sourceId)
+                            ForEach(store.visibleDashboardCategories) { category in
+                                categorySection(for: category)
+                                    .opacity(store.draggingCategoryId == category.id ? 0.55 : 1.0)
+                                    .onDrag {
+                                        store.draggingCategoryId = category.id
+                                        let provider = LifecycleItemProvider(object: category.id as NSString)
+                                        let sourceId = category.id
+                                        let storeRef = store
+                                        provider.onEnd = {
+                                            Task { @MainActor in
+                                                storeRef.finishCategoryDrag(expectedSourceId: sourceId)
+                                            }
                                         }
+                                        return provider
                                     }
-                                    return provider
-                                }
-                                .onDrop(
-                                    of: [.text],
-                                    delegate: CategoryDropDelegate(targetId: category.id, store: store)
-                                )
+                                    .onDrop(
+                                        of: [.text],
+                                        delegate: CategoryDropDelegate(targetId: category.id, store: store)
+                                    )
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -173,7 +178,11 @@ struct DashboardView: View {
                     )
                 }
                 .overlay(alignment: .bottom) {
-                    LiquidGlassBottomBar(store: store, isCompact: isBottomBarCompact)
+                    LiquidGlassBottomBar(
+                        store: store,
+                        isShowingStats: $isShowingStats,
+                        isCompact: isBottomBarCompact
+                    )
                 }
                 .transition(.opacity)
             } else {

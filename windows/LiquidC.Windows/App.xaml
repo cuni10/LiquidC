@@ -31,6 +31,41 @@
             <SolidColorBrush x:Key="OutlineVariantBrush" Color="{StaticResource OutlineVariantColor}" />
             <SolidColorBrush x:Key="NeonLimeBrush" Color="{StaticResource NeonLimeColor}" />
 
+            <!-- Overrides globales para eliminar líneas azules de foco y mejorar contraste en TextBox / ComboBox -->
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#48FFFFFF" />
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#88B8F500" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="#580D0E12" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#7214161D" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#8C14161D" />
+            <SolidColorBrush x:Key="TextControlForeground" Color="#FFF2F4F7" />
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#FFF2F4F7" />
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#FFF2F4F7" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#FF8E95A5" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#FFA2A9B8" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#FFA2A9B8" />
+            <SolidColorBrush x:Key="TextControlSelectionHighlightColor" Color="#66B8F500" />
+
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="#5A0D0E12" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#78161820" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#8C161820" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#48FFFFFF" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushFocused" Color="#88B8F500" />
+            <SolidColorBrush x:Key="ComboBoxForeground" Color="#FFF2F4F7" />
+            <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="#FFF2F4F7" />
+            <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#FFF2F4F7" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#F516181F" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#33FFFFFF" />
+            <SolidColorBrush x:Key="ComboBoxItemForeground" Color="#FFF2F4F7" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundPointerOver" Color="#FFF2F4F7" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="#FFB8F500" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver" Color="#FFB8F500" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#24B8F500" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#32B8F500" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#18FFFFFF" />
+            <SolidColorBrush x:Key="ComboBoxItemPillFillBrush" Color="#FFB8F500" />
+
             <!-- Acrílico y Superficies Liquid Glass -->
             <AcrylicBrush x:Key="LiquidGlassHeaderAcrylicBrush"
                           TintColor="#FF14161C"

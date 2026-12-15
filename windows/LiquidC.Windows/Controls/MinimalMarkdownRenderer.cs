@@ -9,7 +9,9 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using Windows.UI;
 using Windows.UI.Text;
 using MdBlock = Markdig.Syntax.Block;
@@ -70,7 +72,11 @@ public static class MinimalMarkdownRenderer
         return string.Join('\n', lines);
     }
 
-    public static FrameworkElement Build(string? rawMarkdown, Action<int>? onToggleTaskLine = null)
+    public static FrameworkElement Build(
+        string? rawMarkdown,
+        Action<int>? onToggleTaskLine = null,
+        Thickness? containerPadding = null,
+        double minHeight = 0)
     {
         string normalized = NormalizeLineEndings(rawMarkdown);
         var rtb = new RichTextBlock
@@ -80,7 +86,10 @@ public static class MinimalMarkdownRenderer
             Foreground = TextPrimaryBrush,
             TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Padding = containerPadding ?? new Thickness(0),
+            MinHeight = minHeight
         };
 
         if (string.IsNullOrWhiteSpace(normalized) || normalized.Trim() == "—")
@@ -303,33 +312,49 @@ public static class MinimalMarkdownRenderer
                 isChecked = taskInfo.Task.Checked;
                 int taskLine = taskInfo.Line;
 
+                var checkGrid = new Grid
+                {
+                    Width = 16,
+                    Height = 16,
+                    UseLayoutRounding = false
+                };
+                checkGrid.Children.Add(new Rectangle
+                {
+                    Margin = new Thickness(0.5),
+                    RadiusX = 4.5,
+                    RadiusY = 4.5,
+                    Fill = isChecked ? NeonAccentBrush : TaskUncheckedBgBrush,
+                    Stroke = isChecked ? NeonAccentBrush : TaskUncheckedBorderBrush,
+                    StrokeThickness = 1.25,
+                    UseLayoutRounding = false
+                });
+                if (isChecked)
+                {
+                    checkGrid.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+                    {
+                        Width = 10,
+                        Height = 10,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), "M1.5 5.2L4.0 7.7L8.6 2.3"),
+                        Stroke = DarkInkBrush,
+                        StrokeThickness = 1.75,
+                        StrokeStartLineCap = PenLineCap.Round,
+                        StrokeEndLineCap = PenLineCap.Round,
+                        StrokeLineJoin = PenLineJoin.Round,
+                        UseLayoutRounding = true
+                    });
+                }
+
                 var checkButton = new Button
                 {
-                    Width = 17,
-                    Height = 17,
-                    MinWidth = 0,
-                    MinHeight = 0,
-                    Padding = new Thickness(0),
+                    Width = 16,
+                    Height = 16,
                     Margin = new Thickness(0, 0, 7, -3),
-                    CornerRadius = new CornerRadius(5),
-                    BorderThickness = new Thickness(1),
-                    Background = isChecked ? NeonAccentBrush : TaskUncheckedBgBrush,
-                    BorderBrush = isChecked ? NeonAccentBrush : TaskUncheckedBorderBrush,
+                    Style = (Style)Application.Current.Resources["TransparentFlatButtonStyle"],
                     IsEnabled = onToggleTaskLine is not null,
                     VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalContentAlignment = HorizontalAlignment.Center,
-                    VerticalContentAlignment = VerticalAlignment.Center,
-                    Content = isChecked
-                        ? new TextBlock
-                        {
-                            Text = "✓",
-                            FontSize = 11,
-                            FontWeight = FontWeights.Bold,
-                            Foreground = DarkInkBrush,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            VerticalAlignment = VerticalAlignment.Center
-                        }
-                        : null
+                    Content = checkGrid
                 };
                 if (onToggleTaskLine is not null)
                 {

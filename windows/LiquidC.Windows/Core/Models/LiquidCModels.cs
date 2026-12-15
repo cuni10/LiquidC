@@ -142,7 +142,10 @@ public enum MutationType
     ToggleDayActivity,
     UpsertActivity,
     UpsertCategory,
-    UpdateConfig
+    UpdateConfig,
+    DeleteActivity,
+    DeleteCategory,
+    ReplaceMonthLog
 }
 
 public sealed class OfflineMutation
@@ -173,6 +176,12 @@ public sealed class OfflineMutation
 
     [JsonPropertyName("configPayload")]
     public UserConfig? ConfigPayload { get; set; }
+
+    [JsonPropertyName("categoryId")]
+    public string? CategoryId { get; set; }
+
+    [JsonPropertyName("monthLogPayload")]
+    public MonthlyActivityLog? MonthLogPayload { get; set; }
 
     [JsonPropertyName("createdAtUtc")]
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;

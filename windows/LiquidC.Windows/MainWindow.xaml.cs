@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.GridCellsUpdated += OnGridCellsUpdated;
         ViewModel.CategoryPanelsUpdated += OnCategoryPanelsUpdated;
+        ViewModel.StatsUpdated += RenderWindowsStatsView;
         ViewModel.CategoryFilterChanged += OnCategoryFilterChanged;
 
         ActivityMatrix.CellTapped += OnActivityMatrixCellTappedAsync;
@@ -847,6 +848,258 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void OnToggleStatsViewClick(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ToggleStatsView();
+        WorkspaceScrollViewer.ChangeView(0, 0, 1, disableAnimation: true);
+    }
+
+    private void RenderWindowsStatsView()
+    {
+        StatsContentPanel.Children.Clear();
+        bool isMonth = ViewModel.StatsPeriodIsMonth;
+        var (items, totalCompletions, activeDays, topName, periodSubtitle) = ViewModel.BuildActivityStats(isMonth);
+
+        var headerGrid = new Grid { ColumnSpacing = 12 };
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var titleStack = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        titleRow.Children.Add(CreatePreScaledIconElement(SolarSystemIcons.Chart16, ColorHelper.FromArgb(255, 184, 245, 0), 16, 1.7));
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = "ESTADÍSTICAS DE ACTIVIDAD",
+            FontSize = 12,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            CharacterSpacing = 80,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        titleStack.Children.Add(titleRow);
+        titleStack.Children.Add(new TextBlock
+        {
+            Text = periodSubtitle,
+            FontSize = 12,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+        });
+
+        Button CreatePeriodPill(string label, bool targetMonth)
+        {
+            bool active = isMonth == targetMonth;
+            var btn = new Button
+            {
+                Content = label,
+                Height = 30,
+                Padding = new Thickness(16, 0, 16, 0),
+                Style = (Style)Application.Current.Resources["LiquidPillSegmentButtonStyle"],
+                Background = new SolidColorBrush(active ? ColorHelper.FromArgb(255, 184, 245, 0) : ColorHelper.FromArgb(0, 0, 0, 0)),
+                Foreground = new SolidColorBrush(active ? ColorHelper.FromArgb(255, 13, 14, 18) : ColorHelper.FromArgb(255, 165, 171, 186)),
+                FontSize = 12.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+            };
+            btn.Click += (_, _) => ViewModel.SetStatsPeriod(targetMonth);
+            return btn;
+        }
+
+        var toggleBorder = new Border
+        {
+            CornerRadius = new CornerRadius(18),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(92, 13, 14, 18)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(30, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(4),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Children = { CreatePeriodPill("Semana", false), CreatePeriodPill("Mes", true) }
+            }
+        };
+
+        Grid.SetColumn(titleStack, 0);
+        Grid.SetColumn(toggleBorder, 1);
+        headerGrid.Children.Add(titleStack);
+        headerGrid.Children.Add(toggleBorder);
+        StatsContentPanel.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(24),
+            Background = (Brush)Application.Current.Resources["SurfaceContainerBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["OutlineVariantBrush"],
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(20, 16, 20, 16),
+            Child = headerGrid
+        });
+
+        var kpiGrid = new Grid { ColumnSpacing = 14 };
+        kpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        kpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        kpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        Border BuildKpiCard(string label, string value, bool accent = false)
+        {
+            var stack = new StackPanel { Spacing = 4 };
+            stack.Children.Add(new TextBlock
+            {
+                Text = label.ToUpperInvariant(),
+                FontSize = 10.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                CharacterSpacing = 70,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = value,
+                FontSize = 20,
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                Foreground = new SolidColorBrush(accent ? ColorHelper.FromArgb(255, 184, 245, 0) : ColorHelper.FromArgb(255, 242, 244, 247)),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            return new Border
+            {
+                CornerRadius = new CornerRadius(20),
+                Background = (Brush)Application.Current.Resources["SurfaceContainerBrush"],
+                BorderBrush = (Brush)Application.Current.Resources["OutlineVariantBrush"],
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(18, 14, 18, 14),
+                Child = stack
+            };
+        }
+
+        var kpi1 = BuildKpiCard("Completadas", totalCompletions.ToString(), accent: true);
+        var kpi2 = BuildKpiCard("Días activos", $"{activeDays}/{(isMonth ? 30 : 7)}");
+        var kpi3 = BuildKpiCard("Más realizada", topName);
+        Grid.SetColumn(kpi1, 0);
+        Grid.SetColumn(kpi2, 1);
+        Grid.SetColumn(kpi3, 2);
+        kpiGrid.Children.Add(kpi1);
+        kpiGrid.Children.Add(kpi2);
+        kpiGrid.Children.Add(kpi3);
+        StatsContentPanel.Children.Add(kpiGrid);
+
+        var listStack = new StackPanel { Spacing = 12 };
+        listStack.Children.Add(CreateModalSectionHeader("ACTIVIDADES MÁS REALIZADAS"));
+
+        if (items.Count == 0 || totalCompletions == 0)
+        {
+            listStack.Children.Add(new TextBlock
+            {
+                Text = "Todavía no hay completaciones registradas en este período.",
+                FontSize = 13,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166)),
+                Margin = new Thickness(0, 4, 0, 4)
+            });
+        }
+        else
+        {
+            foreach (ActivityStatBarItem item in items)
+            {
+                var rowStack = new StackPanel { Spacing = 7 };
+                var topRow = new Grid { ColumnSpacing = 10 };
+                topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var iconBadge = new Border
+                {
+                    Width = 30,
+                    Height = 30,
+                    CornerRadius = new CornerRadius(15),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(item.Count > 0 ? (byte)32 : (byte)18, 184, 245, 0)),
+                    Child = CreatePreScaledIconElement(
+                        item.SolarIconPath16,
+                        item.Count > 0 ? ColorHelper.FromArgb(255, 184, 245, 0) : ColorHelper.FromArgb(255, 130, 136, 150),
+                        15,
+                        1.65)
+                };
+
+                var labelStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+                labelStack.Children.Add(new TextBlock
+                {
+                    Text = item.Name,
+                    FontSize = 13.5,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                labelStack.Children.Add(new TextBlock
+                {
+                    Text = item.CategoryName,
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+                });
+
+                var countBadge = new Border
+                {
+                    CornerRadius = new CornerRadius(11),
+                    Background = new SolidColorBrush(item.Count > 0 ? ColorHelper.FromArgb(30, 184, 245, 0) : ColorHelper.FromArgb(16, 255, 255, 255)),
+                    Padding = new Thickness(10, 4, 10, 4),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = item.Count == 1 ? "1 vez" : $"{item.Count} veces",
+                        FontSize = 12,
+                        FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                        Foreground = new SolidColorBrush(item.Count > 0 ? ColorHelper.FromArgb(255, 184, 245, 0) : ColorHelper.FromArgb(255, 130, 136, 150))
+                    }
+                };
+
+                Grid.SetColumn(iconBadge, 0);
+                Grid.SetColumn(labelStack, 1);
+                Grid.SetColumn(countBadge, 2);
+                topRow.Children.Add(iconBadge);
+                topRow.Children.Add(labelStack);
+                topRow.Children.Add(countBadge);
+
+                var trackGrid = new Grid
+                {
+                    Height = 7,
+                    CornerRadius = new CornerRadius(3.5),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(20, 255, 255, 255))
+                };
+                if (item.Ratio > 0)
+                {
+                    var fillBar = new Border
+                    {
+                        Height = 7,
+                        CornerRadius = new CornerRadius(3.5),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        Background = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0))
+                    };
+                    trackGrid.SizeChanged += (_, args) =>
+                    {
+                        fillBar.Width = Math.Max(8, args.NewSize.Width * item.Ratio);
+                    };
+                    trackGrid.Children.Add(fillBar);
+                }
+
+                rowStack.Children.Add(topRow);
+                rowStack.Children.Add(trackGrid);
+
+                listStack.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(14),
+                    Background = new SolidColorBrush(ColorHelper.FromArgb(52, 13, 14, 18)),
+                    BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(22, 255, 255, 255)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(14, 11, 14, 11),
+                    Child = rowStack
+                });
+            }
+        }
+
+        StatsContentPanel.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(24),
+            Background = (Brush)Application.Current.Resources["SurfaceContainerBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["OutlineVariantBrush"],
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(20, 18, 20, 18),
+            Child = listStack
+        });
+    }
+
     private async void OnForceSyncClick(object sender, RoutedEventArgs e)
         => await ViewModel.ForceCloudSyncAsync();
 
@@ -870,7 +1123,9 @@ public sealed partial class MainWindow : Window
         double savedOffset = InspectorScrollViewer.VerticalOffset;
         InspectorMarkdownHost.Content = MinimalMarkdownRenderer.Build(
             ViewModel.InspectedActivity?.MarkdownContent,
-            lineIdx => _ = ToggleInspectedMarkdownTaskAsync(lineIdx));
+            lineIdx => _ = ToggleInspectedMarkdownTaskAsync(lineIdx),
+            containerPadding: new Thickness(20, 78, 20, 20),
+            minHeight: 420);
         InspectorRootGrid.UpdateLayout();
         if (resetScroll)
         {
@@ -963,10 +1218,15 @@ public sealed partial class MainWindow : Window
 
         var categoryCombo = new ComboBox
         {
+            RequestedTheme = ElementTheme.Dark,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             CornerRadius = new CornerRadius(12),
             Background = new SolidColorBrush(ColorHelper.FromArgb(90, 13, 14, 18)),
-            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(36, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(38, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+            FontSize = 13.5,
+            Padding = new Thickness(12, 8, 12, 8),
             ItemsSource = activeCategories,
             DisplayMemberPath = "Name",
             SelectedValuePath = "Id",
@@ -1067,7 +1327,7 @@ public sealed partial class MainWindow : Window
                 Background = new SolidColorBrush(ColorHelper.FromArgb(88, 13, 14, 18)),
                 BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(32, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(12),
+                Padding = new Thickness(0),
                 MinHeight = 156,
                 Child = MinimalMarkdownRenderer.Build(
                     normalized,
@@ -1075,7 +1335,9 @@ public sealed partial class MainWindow : Window
                     {
                         markdownBox.Text = MinimalMarkdownRenderer.ToggleTaskAtLine(markdownBox.Text, lineIdx);
                         RefreshMarkdownPreview();
-                    })
+                    },
+                    containerPadding: new Thickness(12),
+                    minHeight: 156)
             };
         }
 
@@ -1373,8 +1635,11 @@ public sealed partial class MainWindow : Window
         };
 
         var categoryListPanel = new StackPanel { Spacing = 8 };
-        Grid createCatBtn = CreateFloatingGlassPillButton("Crear categoría", isPrimary: true, onClick: () => _ = CreateCategoryFromTabAsync());
+        Button createCatBtn = CreateGlassPillButton("Crear categoría", isPrimary: true);
         createCatBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+        createCatBtn.CornerRadius = new CornerRadius(16);
+        createCatBtn.Padding = new Thickness(14, 9, 14, 9);
+        createCatBtn.Click += async (_, _) => await CreateCategoryFromTabAsync();
 
         var createCatStack = new StackPanel { Spacing = 10 };
         createCatStack.Children.Add(CreateModalSectionHeader("NUEVA CATEGORÍA"));
@@ -1970,6 +2235,27 @@ public sealed partial class MainWindow : Window
         categoriesStack.Children.Add(sidebarSectionTitle);
         categoriesStack.Children.Add(sidebarListPanel);
 
+        int archivedTotal = ViewModel.ArchivedCategories.Count + ViewModel.ArchivedActivities.Count;
+        var openArchivedRequested = false;
+        Button openArchivedBtn = CreateGlassPillButton(archivedTotal > 0 ? $"Ver archivados ({archivedTotal})..." : "Ver elementos archivados...");
+        openArchivedBtn.HorizontalAlignment = HorizontalAlignment.Left;
+        openArchivedBtn.Click += (_, _) =>
+        {
+            openArchivedRequested = true;
+            CloseLiquidModal(accepted: false);
+        };
+
+        var archivedSectionStack = new StackPanel { Spacing = 8 };
+        archivedSectionStack.Children.Add(CreateModalSectionHeader("ELEMENTOS ARCHIVADOS"));
+        archivedSectionStack.Children.Add(new TextBlock
+        {
+            Text = "Restaurá categorías o actividades archivadas, o eliminalas permanentemente.",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166)),
+            TextWrapping = TextWrapping.Wrap
+        });
+        archivedSectionStack.Children.Add(openArchivedBtn);
+
         var accountText = new TextBlock
         {
             Text = $"{ViewModel.CurrentUserEmailDisplay} · {(ViewModel.IsCloudOnline ? ViewModel.SyncStatusText : "Offline")}",
@@ -2014,6 +2300,7 @@ public sealed partial class MainWindow : Window
         var panel = new StackPanel { Spacing = 12, UseLayoutRounding = true };
         panel.Children.Add(CreateModalSectionCard(appearanceStack));
         panel.Children.Add(CreateModalSectionCard(categoriesStack));
+        panel.Children.Add(CreateModalSectionCard(archivedSectionStack));
         panel.Children.Add(CreateModalSectionCard(accountStack));
 
         bool accepted = await ShowLiquidModalAsync(
@@ -2036,6 +2323,12 @@ public sealed partial class MainWindow : Window
                     onClick: () => CloseLiquidModal(accepted: true)));
             });
 
+        if (openArchivedRequested)
+        {
+            await ShowArchivedItemsDialogAsync();
+            return;
+        }
+
         if (logoutRequested)
         {
             LoginPasswordBox.Password = string.Empty;
@@ -2054,6 +2347,226 @@ public sealed partial class MainWindow : Window
             ViewModel.DeviceSettings.LocalWallpaperPath = originalWallpaperPath;
             ApplyLocalWallpaper();
         }
+    }
+
+    private async Task ShowArchivedItemsDialogAsync()
+    {
+        var archivedCatsPanel = new StackPanel { Spacing = 8 };
+        var archivedActsPanel = new StackPanel { Spacing = 8 };
+
+        void RebuildArchivedLists()
+        {
+            archivedCatsPanel.Children.Clear();
+            archivedActsPanel.Children.Clear();
+
+            var cats = ViewModel.ArchivedCategories;
+            if (cats.Count == 0)
+            {
+                archivedCatsPanel.Children.Add(new TextBlock
+                {
+                    Text = "No hay categorías archivadas.",
+                    FontSize = 12.5,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+                });
+            }
+            else
+            {
+                foreach (CategoryItem cat in cats)
+                {
+                    archivedCatsPanel.Children.Add(BuildArchivedRow(
+                        title: cat.Name,
+                        subtitle: "Categoría archivada",
+                        warningText: $"⚠ Se eliminará \"{cat.Name}\", sus actividades y todo su recuento e historial de la nube. No se puede deshacer.",
+                        onRestore: async () =>
+                        {
+                            await ViewModel.SetCategoryArchivedStateAsync(cat.Id, isArchived: false);
+                            RebuildArchivedLists();
+                        },
+                        onPermanentDelete: async () =>
+                        {
+                            await ViewModel.PermanentlyDeleteCategoryAsync(cat.Id);
+                            RebuildArchivedLists();
+                        }));
+                }
+            }
+
+            var acts = ViewModel.ArchivedActivities.ToList();
+            if (acts.Count == 0)
+            {
+                archivedActsPanel.Children.Add(new TextBlock
+                {
+                    Text = "No hay actividades archivadas.",
+                    FontSize = 12.5,
+                    Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+                });
+            }
+            else
+            {
+                var catMap = ViewModel.AllCategories.ToDictionary(c => c.Id, c => c.Name);
+                foreach (ActivityItem act in acts)
+                {
+                    string catName = catMap.TryGetValue(act.CategoryId, out string? n) ? n : "Sin categoría";
+                    archivedActsPanel.Children.Add(BuildArchivedRow(
+                        title: act.Name,
+                        subtitle: catName,
+                        warningText: $"⚠ Se eliminará \"{act.Name}\" y todo su recuento e historial de la nube. No se puede deshacer.",
+                        onRestore: async () =>
+                        {
+                            await ViewModel.SetActivityArchivedStateAsync(act, isArchived: false);
+                            RebuildArchivedLists();
+                        },
+                        onPermanentDelete: async () =>
+                        {
+                            await ViewModel.PermanentlyDeleteActivityAsync(act.Id);
+                            RebuildArchivedLists();
+                        }));
+                }
+            }
+
+            ModalBodyHost.UpdateLayout();
+            UpdateModalScrollBlurVisibility();
+        }
+
+        Border BuildArchivedRow(
+            string title,
+            string subtitle,
+            string warningText,
+            Func<Task> onRestore,
+            Func<Task> onPermanentDelete)
+        {
+            var container = new StackPanel { Spacing = 8 };
+
+            var mainRow = new Grid { ColumnSpacing = 8 };
+            mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            mainRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
+            });
+
+            Button restoreBtn = CreateGlassPillButton("Restaurar", isPrimary: true);
+            restoreBtn.Padding = new Thickness(10, 5, 10, 5);
+            restoreBtn.FontSize = 11.5;
+
+            Button deleteBtn = CreateGlassPillButton("Eliminar", isDanger: true);
+            deleteBtn.Padding = new Thickness(10, 5, 10, 5);
+            deleteBtn.FontSize = 11.5;
+
+            Grid.SetColumn(textStack, 0);
+            Grid.SetColumn(restoreBtn, 1);
+            Grid.SetColumn(deleteBtn, 2);
+            mainRow.Children.Add(textStack);
+            mainRow.Children.Add(restoreBtn);
+            mainRow.Children.Add(deleteBtn);
+
+            var confirmPanel = new Border
+            {
+                Visibility = Visibility.Collapsed,
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(ColorHelper.FromArgb(36, 239, 68, 68)),
+                BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(88, 239, 68, 68)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 8, 10, 8)
+            };
+            var confirmStack = new StackPanel { Spacing = 8 };
+            confirmStack.Children.Add(new TextBlock
+            {
+                Text = warningText,
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 254, 202, 202)),
+                TextWrapping = TextWrapping.Wrap
+            });
+            Button cancelConfirmBtn = CreateGlassPillButton("Cancelar");
+            cancelConfirmBtn.Padding = new Thickness(10, 4, 10, 4);
+            cancelConfirmBtn.FontSize = 11.5;
+            Button confirmDeleteBtn = CreateGlassPillButton("Borrar todo", isDanger: true);
+            confirmDeleteBtn.Padding = new Thickness(10, 4, 10, 4);
+            confirmDeleteBtn.FontSize = 11.5;
+
+            confirmStack.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Spacing = 8,
+                Children = { cancelConfirmBtn, confirmDeleteBtn }
+            });
+            confirmPanel.Child = confirmStack;
+
+            restoreBtn.Click += async (_, _) =>
+            {
+                restoreBtn.IsEnabled = false;
+                await onRestore();
+            };
+            deleteBtn.Click += (_, _) =>
+            {
+                confirmPanel.Visibility = Visibility.Visible;
+                ModalBodyHost.UpdateLayout();
+                UpdateModalScrollBlurVisibility();
+            };
+            cancelConfirmBtn.Click += (_, _) =>
+            {
+                confirmPanel.Visibility = Visibility.Collapsed;
+                ModalBodyHost.UpdateLayout();
+                UpdateModalScrollBlurVisibility();
+            };
+            confirmDeleteBtn.Click += async (_, _) =>
+            {
+                confirmDeleteBtn.IsEnabled = false;
+                await onPermanentDelete();
+            };
+
+            container.Children.Add(mainRow);
+            container.Children.Add(confirmPanel);
+
+            return new Border
+            {
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(ColorHelper.FromArgb(62, 13, 14, 18)),
+                BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(11, 8, 11, 8),
+                Child = container
+            };
+        }
+
+        RebuildArchivedLists();
+
+        var catsCardStack = new StackPanel { Spacing = 8 };
+        catsCardStack.Children.Add(CreateModalSectionHeader("CATEGORÍAS ARCHIVADAS"));
+        catsCardStack.Children.Add(archivedCatsPanel);
+
+        var actsCardStack = new StackPanel { Spacing = 8 };
+        actsCardStack.Children.Add(CreateModalSectionHeader("ACTIVIDADES ARCHIVADAS"));
+        actsCardStack.Children.Add(archivedActsPanel);
+
+        var rootPanel = new StackPanel { Spacing = 12, UseLayoutRounding = true };
+        rootPanel.Children.Add(CreateModalSectionCard(catsCardStack));
+        rootPanel.Children.Add(CreateModalSectionCard(actsCardStack));
+
+        await ShowLiquidModalAsync(
+            title: "Elementos archivados",
+            iconElement: CreatePreScaledIconElement(SolarSystemIcons.Widget18, ColorHelper.FromArgb(255, 184, 245, 0), 17, 1.7),
+            body: rootPanel,
+            buildFooter: footer =>
+            {
+                footer.Children.Add(CreateFloatingGlassPillButton(
+                    "Cerrar",
+                    isPrimary: true,
+                    onClick: () => CloseLiquidModal(accepted: false)));
+            });
     }
 
     private Task<bool> ShowLiquidModalAsync(
@@ -2158,13 +2671,16 @@ public sealed partial class MainWindow : Window
     {
         var box = new TextBox
         {
+            RequestedTheme = ElementTheme.Dark,
             PlaceholderText = placeholder,
+            FontSize = 13.5,
             CornerRadius = new CornerRadius(12),
             Background = new SolidColorBrush(ColorHelper.FromArgb(88, 13, 14, 18)),
             BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(34, 255, 255, 255)),
             BorderThickness = new Thickness(1),
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 242, 244, 247)),
-            PlaceholderForeground = new SolidColorBrush(ColorHelper.FromArgb(255, 120, 126, 140)),
+            PlaceholderForeground = new SolidColorBrush(ColorHelper.FromArgb(255, 136, 142, 156)),
+            VerticalContentAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center,
             Padding = new Thickness(12, 9, 12, 9)
         };
         if (multiline)

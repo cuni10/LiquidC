@@ -44,6 +44,9 @@ final class FirestoreManager: ObservableObject {
         case upsertCategory
         case upsertActivity
         case updateConfig
+        case deleteCategory
+        case deleteActivity
+        case replaceMonthLog
     }
 
     private struct PendingStructuralMutation: Codable, Sendable {
@@ -51,6 +54,8 @@ final class FirestoreManager: ObservableObject {
         var categoryPayload: CategoryItem?
         var activityPayload: ActivityItem?
         var configPayload: UserConfig?
+        var targetId: String? = nil
+        var monthLogPayload: MonthlyActivityLog? = nil
     }
 
     private var pendingToggles: [String: PendingToggleEntry] = [:]
@@ -117,6 +122,14 @@ final class FirestoreManager: ObservableObject {
         categories.filter { !$0.isArchived }.sorted { $0.order < $1.order }
     }
 
+    var archivedCategories: [CategoryItem] {
+        categories.filter(\.isArchived).sorted { $0.order < $1.order }
+    }
+
+    var archivedActivities: [ActivityItem] {
+        activities.filter(\.isArchived).sorted { $0.order < $1.order }
+    }
+
     var visibleDashboardCategories: [CategoryItem] {
         let all = activeCategories
         if let filterId = activeCategoryFilterId {
@@ -125,29 +138,43 @@ final class FirestoreManager: ObservableObject {
         return all
     }
 
+    static let maxBottomBarCategories = 3
+
     var bottomBarCategories: [CategoryItem] {
         let all = activeCategories
         let configured = config.sidebarCategoryIds ?? bottomBarCategoryIds
         guard let configured else {
-            return all
+            return Array(all.prefix(Self.maxBottomBarCategories))
         }
         let allowed = Set(configured)
-        return all.filter { allowed.contains($0.id) }
+        return Array(all.filter { allowed.contains($0.id) }.prefix(Self.maxBottomBarCategories))
     }
 
     func isCategoryInBottomBar(_ categoryId: String) -> Bool {
         let configured = config.sidebarCategoryIds ?? bottomBarCategoryIds
         guard let configured else {
-            return true
+            return bottomBarCategories.contains { $0.id == categoryId }
         }
         return configured.contains(categoryId)
     }
 
+    var bottomBarEnabledCount: Int {
+        let activeIds = Set(activeCategories.map(\.id))
+        let configured = config.sidebarCategoryIds ?? bottomBarCategoryIds
+        guard let configured else {
+            return min(activeCategories.count, Self.maxBottomBarCategories)
+        }
+        return configured.filter { activeIds.contains($0) }.count
+    }
+
     func toggleBottomBarCategory(_ categoryId: String) {
-        var current = config.sidebarCategoryIds ?? bottomBarCategoryIds ?? activeCategories.map(\.id)
+        var current = config.sidebarCategoryIds ?? bottomBarCategoryIds ?? Array(activeCategories.prefix(Self.maxBottomBarCategories).map(\.id))
+        let activeIds = Set(activeCategories.map(\.id))
         if let idx = current.firstIndex(of: categoryId) {
             current.remove(at: idx)
         } else {
+            let currentActiveCount = current.filter { activeIds.contains($0) }.count
+            guard currentActiveCount < Self.maxBottomBarCategories else { return }
             current.append(categoryId)
         }
         bottomBarCategoryIds = current
@@ -163,6 +190,67 @@ final class FirestoreManager: ObservableObject {
 
     var archivedActivities: [ActivityItem] {
         activities.filter { $0.isArchived }.sorted { $0.name < $1.name }
+    }
+
+    struct ActivityStatEntry: Identifiable, Sendable {
+        let id: String
+        let name: String
+        let categoryName: String
+        let iconKind: SolarIconKind
+        let count: Int
+        let ratio: Double
+    }
+
+    func activityStats(days: Int) -> (items: [ActivityStatEntry], totalCompletions: Int, activeDays: Int, topName: String) {
+        let cal = Calendar.current
+        let today = LogicalDateService.logicalToday(rolloverHour: config.dayRolloverHour)
+        let activeActs = activities.filter { !$0.isArchived }.sorted { $0.order < $1.order }
+        let catMap = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+
+        var counts: [String: Int] = [:]
+        for act in activeActs {
+            counts[act.id] = 0
+        }
+
+        var totalCompletions = 0
+        var activeDays = 0
+
+        for offset in 0..<max(1, days) {
+            guard let date = cal.date(byAdding: .day, value: -offset, to: today) else { continue }
+            let ym = LogicalDateService.yearMonthKey(from: date)
+            let dk = LogicalDateService.dayKey(from: date)
+            let ids = monthlyLogs[ym]?.days[dk] ?? []
+            var dayHits = 0
+            for id in ids where counts[id] != nil {
+                counts[id, default: 0] += 1
+                totalCompletions += 1
+                dayHits += 1
+            }
+            if dayHits > 0 {
+                activeDays += 1
+            }
+        }
+
+        let maxCount = counts.values.max() ?? 0
+        let entries: [ActivityStatEntry] = activeActs.map { act in
+            let cat = catMap[act.categoryId]
+            let count = counts[act.id] ?? 0
+            return ActivityStatEntry(
+                id: act.id,
+                name: act.name,
+                categoryName: cat?.name ?? "General",
+                iconKind: cat.map { SolarIconKind.forCategory($0) } ?? .widget,
+                count: count,
+                ratio: maxCount > 0 ? Double(count) / Double(maxCount) : 0
+            )
+        }
+        .sorted {
+            if $0.count != $1.count { return $0.count > $1.count }
+            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+
+        let topName = entries.first(where: { $0.count > 0 })?.name ?? "—"
+        return (entries, totalCompletions, activeDays, topName)
     }
 
     func activeActivities(for categoryId: String) -> [ActivityItem] {
@@ -672,6 +760,120 @@ final class FirestoreManager: ObservableObject {
         enqueueStructuralMutation(PendingStructuralMutation(kind: .upsertCategory, categoryPayload: target))
     }
 
+    func permanentlyDeleteActivity(_ activityId: String) {
+        let beforeCount = activities.count
+        activities.removeAll { $0.id == activityId }
+        guard activities.count != beforeCount else { return }
+
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
+
+        let nowIso = ISO8601DateFormatter().string(from: Date())
+        var modifiedLogs: [MonthlyActivityLog] = []
+        for (ym, var log) in monthlyLogs {
+            var changed = false
+            for (dayKey, var ids) in log.days {
+                let prev = ids.count
+                ids.removeAll { $0 == activityId }
+                if ids.count != prev {
+                    log.days[dayKey] = ids
+                    changed = true
+                }
+            }
+            if changed {
+                log.updatedAt = nowIso
+                monthlyLogs[ym] = log
+                modifiedLogs.append(log)
+            }
+        }
+
+        saveLocalSnapshot()
+        enqueueStructuralMutation(
+            PendingStructuralMutation(kind: .deleteActivity, targetId: activityId),
+            flushImmediately: modifiedLogs.isEmpty
+        )
+        for (i, log) in modifiedLogs.enumerated() {
+            enqueueStructuralMutation(
+                PendingStructuralMutation(kind: .replaceMonthLog, monthLogPayload: log),
+                flushImmediately: i == modifiedLogs.count - 1
+            )
+        }
+    }
+
+    func permanentlyDeleteCategory(_ categoryId: String) {
+        let childIds = Set(activities.filter { $0.categoryId == categoryId }.map(\.id))
+        let catExists = categories.contains { $0.id == categoryId }
+        guard catExists || !childIds.isEmpty else { return }
+
+        mutationEpoch += 1
+        lastLocalMutationAt = Date()
+
+        categories.removeAll { $0.id == categoryId }
+        activities.removeAll { $0.categoryId == categoryId }
+
+        if activeCategoryFilterId == categoryId {
+            activeCategoryFilterId = nil
+        }
+
+        var sidebarChanged = false
+        if var currentBarIds = config.sidebarCategoryIds ?? bottomBarCategoryIds,
+           currentBarIds.contains(categoryId) {
+            currentBarIds.removeAll { $0 == categoryId }
+            bottomBarCategoryIds = currentBarIds
+            config.sidebarCategoryIds = currentBarIds
+            UserDefaults.standard.set(currentBarIds, forKey: bottomBarIdsKey)
+            sidebarChanged = true
+        }
+
+        let nowIso = ISO8601DateFormatter().string(from: Date())
+        var modifiedLogs: [MonthlyActivityLog] = []
+        if !childIds.isEmpty {
+            for (ym, var log) in monthlyLogs {
+                var changed = false
+                for (dayKey, var ids) in log.days {
+                    let prev = ids.count
+                    ids.removeAll { childIds.contains($0) }
+                    if ids.count != prev {
+                        log.days[dayKey] = ids
+                        changed = true
+                    }
+                }
+                if changed {
+                    log.updatedAt = nowIso
+                    monthlyLogs[ym] = log
+                    modifiedLogs.append(log)
+                }
+            }
+        }
+
+        saveLocalSnapshot()
+        if sidebarChanged {
+            enqueueStructuralMutation(
+                PendingStructuralMutation(kind: .updateConfig, configPayload: config),
+                flushImmediately: false
+            )
+        }
+
+        let childArray = Array(childIds)
+        enqueueStructuralMutation(
+            PendingStructuralMutation(kind: .deleteCategory, targetId: categoryId),
+            flushImmediately: childArray.isEmpty && modifiedLogs.isEmpty
+        )
+        for (i, childId) in childArray.enumerated() {
+            let flush = (i == childArray.count - 1) && modifiedLogs.isEmpty
+            enqueueStructuralMutation(
+                PendingStructuralMutation(kind: .deleteActivity, targetId: childId),
+                flushImmediately: flush
+            )
+        }
+        for (i, log) in modifiedLogs.enumerated() {
+            enqueueStructuralMutation(
+                PendingStructuralMutation(kind: .replaceMonthLog, monthLogPayload: log),
+                flushImmediately: i == modifiedLogs.count - 1
+            )
+        }
+    }
+
     func moveCategory(fromId: String, toId: String) {
         guard fromId != toId else { return }
         var ordered = activeCategories
@@ -726,6 +928,9 @@ final class FirestoreManager: ObservableObject {
             existing.kind == item.kind &&
             ((item.kind == .upsertCategory && existing.categoryPayload?.id == item.categoryPayload?.id) ||
              (item.kind == .upsertActivity && existing.activityPayload?.id == item.activityPayload?.id) ||
+             (item.kind == .deleteCategory && existing.targetId == item.targetId) ||
+             (item.kind == .deleteActivity && existing.targetId == item.targetId) ||
+             (item.kind == .replaceMonthLog && existing.monthLogPayload?.yearMonth == item.monthLogPayload?.yearMonth) ||
              item.kind == .updateConfig)
         }
         pendingStructural.append(item)
@@ -754,6 +959,7 @@ final class FirestoreManager: ObservableObject {
         var hasCat = false
         var hasAct = false
         var hasCfg = false
+        var hasLogs = false
         var latestCfg: UserConfig? = nil
 
         for m in batch {
@@ -767,6 +973,21 @@ final class FirestoreManager: ObservableObject {
                 if let act = m.activityPayload {
                     writes.append(buildActivityWrite(baseDocs: baseDocs, act: act, nowIso: nowIso))
                     hasAct = true
+                }
+            case .deleteCategory:
+                if let catId = m.targetId, !catId.isEmpty {
+                    writes.append(["delete": "\(baseDocs)/categories/\(catId)"])
+                    hasCat = true
+                }
+            case .deleteActivity:
+                if let actId = m.targetId, !actId.isEmpty {
+                    writes.append(["delete": "\(baseDocs)/activities/\(actId)"])
+                    hasAct = true
+                }
+            case .replaceMonthLog:
+                if let log = m.monthLogPayload {
+                    writes.append(buildMonthLogWrite(baseDocs: baseDocs, log: log, nowIso: nowIso))
+                    hasLogs = true
                 }
             case .updateConfig:
                 if let cfg = m.configPayload {
@@ -785,6 +1006,7 @@ final class FirestoreManager: ObservableObject {
         let newCatsRev = hasCat ? generateRevisionStamp() : config.categoriesRev
         let newActsRev = hasAct ? generateRevisionStamp() : config.activitiesRev
         let newCfgRev = hasCfg ? generateRevisionStamp() : config.configRev
+        let newLogsRev = hasLogs ? generateRevisionStamp() : config.logsRev
 
         var configFields: [String: Any] = [
             "lastModifiedBy": ["stringValue": "iOS"],
@@ -799,6 +1021,10 @@ final class FirestoreManager: ObservableObject {
         if hasAct {
             configFields["activitiesRev"] = ["stringValue": newActsRev]
             configMask.append("activitiesRev")
+        }
+        if hasLogs {
+            configFields["logsRev"] = ["stringValue": newLogsRev]
+            configMask.append("logsRev")
         }
         if hasCfg, let cfg = latestCfg {
             configFields["firstUseDate"] = ["stringValue": cfg.firstUseDate]
@@ -830,6 +1056,7 @@ final class FirestoreManager: ObservableObject {
             if hasCat { config.categoriesRev = newCatsRev; syncedCategoriesRev = newCatsRev }
             if hasAct { config.activitiesRev = newActsRev; syncedActivitiesRev = newActsRev }
             if hasCfg { config.configRev = newCfgRev; syncedConfigRev = newCfgRev }
+            if hasLogs { config.logsRev = newLogsRev; syncedLogsRev = newLogsRev }
             saveLocalSnapshot()
 
             isOnline = true
@@ -904,8 +1131,8 @@ final class FirestoreManager: ObservableObject {
         guard let cfgDoc else { return }
         let (remoteCfg, lastOrigin) = parseUserConfig(cfgDoc)
 
-        let pendingCat = pendingStructural.contains { $0.kind == .upsertCategory }
-        let pendingAct = pendingStructural.contains { $0.kind == .upsertActivity }
+        let pendingCat = pendingStructural.contains { $0.kind == .upsertCategory || $0.kind == .deleteCategory }
+        let pendingAct = pendingStructural.contains { $0.kind == .upsertActivity || $0.kind == .deleteActivity }
         let pendingCfg = pendingStructural.contains { $0.kind == .updateConfig }
 
         let legacyMetaDue = Date().timeIntervalSince(lastLegacyMetaPullAt) >= 600
@@ -1040,8 +1267,8 @@ final class FirestoreManager: ObservableObject {
         }
 
         let baseURL = "https://firestore.googleapis.com/v1/projects/\(Self.projectId)/databases/(default)/documents/users/\(uid)"
-        let pendingCat = pendingStructural.contains { $0.kind == .upsertCategory }
-        let pendingAct = pendingStructural.contains { $0.kind == .upsertActivity }
+        let pendingCat = pendingStructural.contains { $0.kind == .upsertCategory || $0.kind == .deleteCategory }
+        let pendingAct = pendingStructural.contains { $0.kind == .upsertActivity || $0.kind == .deleteActivity }
         let pendingCfg = pendingStructural.contains { $0.kind == .updateConfig }
 
         var latestOrigin = "iOS"
@@ -1150,6 +1377,29 @@ final class FirestoreManager: ObservableObject {
             writes.append(buildActivityWrite(baseDocs: baseDocs, act: act, nowIso: nowIso))
         }
         _ = try? await sendWriteJSON(url: commitURL, method: "POST", token: token, payload: ["writes": writes])
+    }
+
+    private func buildMonthLogWrite(baseDocs: String, log: MonthlyActivityLog, nowIso: String) -> [String: Any] {
+        let docId = "logs_\(log.yearMonth.replacingOccurrences(of: "-", with: "_"))"
+        var dayFields: [String: Any] = [:]
+        for (dayKey, ids) in log.days {
+            dayFields[dayKey] = [
+                "arrayValue": [
+                    "values": ids.map { ["stringValue": $0] }
+                ]
+            ]
+        }
+        return [
+            "update": [
+                "name": "\(baseDocs)/activity_logs/\(docId)",
+                "fields": [
+                    "yearMonth": ["stringValue": log.yearMonth],
+                    "days": ["mapValue": ["fields": dayFields]],
+                    "lastModifiedBy": ["stringValue": "iOS"],
+                    "updatedAt": ["stringValue": nowIso]
+                ]
+            ]
+        ]
     }
 
     private func buildCategoryWrite(baseDocs: String, cat: CategoryItem, nowIso: String) -> [String: Any] {

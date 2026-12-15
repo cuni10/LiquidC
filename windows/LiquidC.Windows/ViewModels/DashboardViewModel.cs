@@ -542,8 +542,44 @@ public sealed class DashboardViewModel : ObservableObject
     public SolidColorBrush YesterdayPillBackground => IsYesterdaySelected ? PillActiveBgBrush : TransparentBrush;
     public Brush YesterdayPillBorderBrush => IsYesterdaySelected ? PillActiveBorderBrush : TransparentBrush;
     public SolidColorBrush YesterdayPillForeground => IsYesterdaySelected ? NeonLimeBrush : MutedBrush;
-    public SolidColorBrush RailAllBackground => string.IsNullOrEmpty(ActiveCategoryFilterId) ? RailAllBgBrush : TransparentBrush;
-    public SolidColorBrush RailAllForeground => string.IsNullOrEmpty(ActiveCategoryFilterId) ? NeonLimeBrush : MutedBrush;
+    private bool _isStatsViewActive;
+    private bool _statsPeriodIsMonth;
+
+    public bool IsStatsViewActive
+    {
+        get => _isStatsViewActive;
+        set
+        {
+            if (SetProperty(ref _isStatsViewActive, value))
+            {
+                OnPropertyChanged(nameof(StatsVisibility));
+                OnPropertyChanged(nameof(DashboardContentVisibility));
+                NotifyRailBrushes();
+            }
+        }
+    }
+
+    public bool StatsPeriodIsMonth
+    {
+        get => _statsPeriodIsMonth;
+        set
+        {
+            if (SetProperty(ref _statsPeriodIsMonth, value))
+            {
+                StatsUpdated?.Invoke();
+            }
+        }
+    }
+
+    public Visibility StatsVisibility => IsStatsViewActive ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DashboardContentVisibility => IsStatsViewActive ? Visibility.Collapsed : Visibility.Visible;
+
+    public SolidColorBrush RailAllBackground => !IsStatsViewActive && string.IsNullOrEmpty(ActiveCategoryFilterId) ? RailAllBgBrush : TransparentBrush;
+    public SolidColorBrush RailAllForeground => !IsStatsViewActive && string.IsNullOrEmpty(ActiveCategoryFilterId) ? NeonLimeBrush : MutedBrush;
+    public SolidColorBrush RailStatsBackground => IsStatsViewActive ? RailAllBgBrush : TransparentBrush;
+    public SolidColorBrush RailStatsForeground => IsStatsViewActive ? NeonLimeBrush : MutedBrush;
+
+    public event Action? StatsUpdated;
 
     public bool IsSelectedDateEditable
     {
@@ -792,6 +828,7 @@ public sealed class DashboardViewModel : ObservableObject
     /// </summary>
     public void ToggleCategoryFilter(string? categoryId)
     {
+        IsStatsViewActive = false;
         ActiveCategoryFilterId = (string.IsNullOrEmpty(categoryId) || ActiveCategoryFilterId == categoryId)
             ? null
             : categoryId;
@@ -802,8 +839,82 @@ public sealed class DashboardViewModel : ObservableObject
         }
 
         RefreshGridCellCountsInPlace();
+        NotifyRailBrushes();
         GridCellsUpdated?.Invoke();
         CategoryFilterChanged?.Invoke();
+    }
+
+    public void ToggleStatsView()
+    {
+        IsStatsViewActive = !IsStatsViewActive;
+        if (IsStatsViewActive)
+        {
+            StatsUpdated?.Invoke();
+        }
+    }
+
+    public void SetStatsPeriod(bool isMonth)
+    {
+        StatsPeriodIsMonth = isMonth;
+    }
+
+    public (List<ActivityStatBarItem> Items, int TotalCompletions, int ActiveDays, string TopActivityName, string PeriodSubtitle) BuildActivityStats(bool isMonth)
+    {
+        int daysCount = isMonth ? 30 : 7;
+        DateOnly today = LogicalDateService.GetLogicalToday(_snapshot.Config.DayRolloverHour);
+        var activeActs = _snapshot.Activities.Where(a => !a.IsArchived).OrderBy(a => a.Order).ToList();
+        var catMap = _snapshot.Categories.ToDictionary(c => c.Id, c => c);
+
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (ActivityItem act in activeActs)
+        {
+            counts[act.Id] = 0;
+        }
+
+        int totalCompletions = 0;
+        int activeDays = 0;
+        for (int offset = 0; offset < daysCount; offset++)
+        {
+            DateOnly day = today.AddDays(-offset);
+            HashSet<string> completed = GetCompletedActivityIdsForDate(day);
+            int dayActiveCount = 0;
+            foreach (string id in completed)
+            {
+                if (counts.TryGetValue(id, out int current))
+                {
+                    counts[id] = current + 1;
+                    totalCompletions++;
+                    dayActiveCount++;
+                }
+            }
+            if (dayActiveCount > 0)
+            {
+                activeDays++;
+            }
+        }
+
+        int maxCount = counts.Values.DefaultIfEmpty(0).Max();
+        var items = activeActs
+            .Select(act =>
+            {
+                catMap.TryGetValue(act.CategoryId, out CategoryItem? cat);
+                int count = counts.GetValueOrDefault(act.Id, 0);
+                string iconKey = cat is not null ? SolarCategoryIcons.ResolveIconKey(cat) : "widget";
+                return new ActivityStatBarItem(
+                    ActivityId: act.Id,
+                    Name: act.Name,
+                    CategoryName: cat?.Name ?? "General",
+                    SolarIconPath16: SolarCategoryIcons.ScalePathData(SolarCategoryIcons.GetPath(iconKey), 16),
+                    Count: count,
+                    Ratio: maxCount > 0 ? (double)count / maxCount : 0.0);
+            })
+            .OrderByDescending(x => x.Count)
+            .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        string topName = items.FirstOrDefault(x => x.Count > 0)?.Name ?? "—";
+        string subtitle = isMonth ? "Últimos 30 días" : "Últimos 7 días";
+        return (items, totalCompletions, activeDays, topName, subtitle);
     }
 
     public async Task ForceCloudSyncAsync()
@@ -1081,6 +1192,145 @@ public sealed class DashboardViewModel : ObservableObject
         });
     }
 
+    public IReadOnlyList<CategoryItem> ArchivedCategories
+        => _snapshot.Categories.Where(c => c.IsArchived).OrderBy(c => c.Order).ToList();
+
+    public async Task PermanentlyDeleteActivityAsync(string activityId)
+    {
+        int removed = _snapshot.Activities.RemoveAll(a => string.Equals(a.Id, activityId, StringComparison.Ordinal));
+        if (removed == 0) return;
+
+        if (InspectedActivity is not null && string.Equals(InspectedActivity.Id, activityId, StringComparison.Ordinal))
+        {
+            InspectedActivity = null;
+        }
+
+        var modifiedLogs = new List<MonthlyActivityLog>();
+        foreach (MonthlyActivityLog log in _snapshot.MonthlyLogs.Values)
+        {
+            bool logChanged = false;
+            foreach (List<string> ids in log.Days.Values)
+            {
+                if (ids.RemoveAll(id => string.Equals(id, activityId, StringComparison.Ordinal)) > 0)
+                {
+                    logChanged = true;
+                }
+            }
+            if (logChanged)
+            {
+                log.UpdatedAt = DateTime.UtcNow.ToString("O");
+                modifiedLogs.Add(log);
+            }
+        }
+
+        RebuildAllViewModels();
+        await _cacheStore.SaveSnapshotAsync(_snapshot);
+
+        await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+        {
+            Type = MutationType.DeleteActivity,
+            ActivityId = activityId
+        });
+
+        foreach (MonthlyActivityLog log in modifiedLogs)
+        {
+            await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+            {
+                Type = MutationType.ReplaceMonthLog,
+                MonthLogPayload = log
+            });
+        }
+    }
+
+    public async Task PermanentlyDeleteCategoryAsync(string categoryId)
+    {
+        var childIds = _snapshot.Activities
+            .Where(a => string.Equals(a.CategoryId, categoryId, StringComparison.Ordinal))
+            .Select(a => a.Id)
+            .ToHashSet(StringComparer.Ordinal);
+
+        int removedCat = _snapshot.Categories.RemoveAll(c => string.Equals(c.Id, categoryId, StringComparison.Ordinal));
+        if (removedCat == 0 && childIds.Count == 0) return;
+
+        _snapshot.Activities.RemoveAll(a => string.Equals(a.CategoryId, categoryId, StringComparison.Ordinal));
+
+        if (string.Equals(ActiveCategoryFilterId, categoryId, StringComparison.Ordinal))
+        {
+            ActiveCategoryFilterId = null;
+        }
+        if (InspectedActivity is not null && (string.Equals(InspectedActivity.CategoryId, categoryId, StringComparison.Ordinal) || childIds.Contains(InspectedActivity.Id)))
+        {
+            InspectedActivity = null;
+        }
+
+        bool sidebarChanged = false;
+        List<string>? currentSidebar = _snapshot.Config.SidebarCategoryIds ?? _deviceSettings.SidebarCategoryIds;
+        if (currentSidebar is not null && currentSidebar.Remove(categoryId))
+        {
+            _snapshot.Config.SidebarCategoryIds = [.. currentSidebar];
+            _deviceSettings.SidebarCategoryIds = [.. currentSidebar];
+            await _cacheStore.SaveDeviceSettingsAsync(_deviceSettings);
+            sidebarChanged = true;
+        }
+
+        var modifiedLogs = new List<MonthlyActivityLog>();
+        if (childIds.Count > 0)
+        {
+            foreach (MonthlyActivityLog log in _snapshot.MonthlyLogs.Values)
+            {
+                bool logChanged = false;
+                foreach (List<string> ids in log.Days.Values)
+                {
+                    if (ids.RemoveAll(id => childIds.Contains(id)) > 0)
+                    {
+                        logChanged = true;
+                    }
+                }
+                if (logChanged)
+                {
+                    log.UpdatedAt = DateTime.UtcNow.ToString("O");
+                    modifiedLogs.Add(log);
+                }
+            }
+        }
+
+        RebuildAllViewModels();
+        await _cacheStore.SaveSnapshotAsync(_snapshot);
+
+        if (sidebarChanged)
+        {
+            await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+            {
+                Type = MutationType.UpdateConfig,
+                ConfigPayload = _snapshot.Config
+            });
+        }
+
+        await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+        {
+            Type = MutationType.DeleteCategory,
+            CategoryId = categoryId
+        });
+
+        foreach (string childId in childIds)
+        {
+            await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+            {
+                Type = MutationType.DeleteActivity,
+                ActivityId = childId
+            });
+        }
+
+        foreach (MonthlyActivityLog log in modifiedLogs)
+        {
+            await _firestoreWatcher.EnqueueAndFlushMutationAsync(new OfflineMutation
+            {
+                Type = MutationType.ReplaceMonthLog,
+                MonthLogPayload = log
+            });
+        }
+    }
+
     private void SyncGridCellsInPlace()
     {
         int rollover = _snapshot.Config.DayRolloverHour;
@@ -1185,6 +1435,10 @@ public sealed class DashboardViewModel : ObservableObject
         RefreshSelectedDaySummary();
         GridCellsUpdated?.Invoke();
         CategoryPanelsUpdated?.Invoke();
+        if (IsStatsViewActive)
+        {
+            StatsUpdated?.Invoke();
+        }
     }
 
     private void NotifyDaySelectorBrushes()
@@ -1203,9 +1457,11 @@ public sealed class DashboardViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(RailAllBackground));
         OnPropertyChanged(nameof(RailAllForeground));
+        OnPropertyChanged(nameof(RailStatsBackground));
+        OnPropertyChanged(nameof(RailStatsForeground));
         foreach (SidebarCategoryItemViewModel item in SidebarCategories)
         {
-            item.IsSelected = ActiveCategoryFilterId == item.Id;
+            item.IsSelected = !IsStatsViewActive && ActiveCategoryFilterId == item.Id;
         }
     }
 
@@ -1267,3 +1523,11 @@ public sealed class DashboardViewModel : ObservableObject
         return completedIds.Count(id => categoryActivityIds.Contains(id));
     }
 }
+
+public sealed record ActivityStatBarItem(
+    string ActivityId,
+    string Name,
+    string CategoryName,
+    string SolarIconPath16,
+    int Count,
+    double Ratio);

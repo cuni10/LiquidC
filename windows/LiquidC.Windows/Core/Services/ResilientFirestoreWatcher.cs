@@ -370,6 +370,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             bool hasCat = false;
             bool hasAct = false;
             bool hasCfg = false;
+            bool hasLogs = false;
             UserConfig? latestCfgPayload = null;
 
             foreach (OfflineMutation item in queue)
@@ -383,6 +384,18 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                     case MutationType.UpsertActivity when item.ActivityPayload is not null:
                         writes.Add(BuildActivityWrite(baseDocs, item.ActivityPayload, nowIso));
                         hasAct = true;
+                        break;
+                    case MutationType.DeleteCategory when !string.IsNullOrEmpty(item.CategoryId):
+                        writes.Add(new { delete = $"{baseDocs}/categories/{Uri.EscapeDataString(item.CategoryId)}" });
+                        hasCat = true;
+                        break;
+                    case MutationType.DeleteActivity when !string.IsNullOrEmpty(item.ActivityId):
+                        writes.Add(new { delete = $"{baseDocs}/activities/{Uri.EscapeDataString(item.ActivityId)}" });
+                        hasAct = true;
+                        break;
+                    case MutationType.ReplaceMonthLog when item.MonthLogPayload is not null:
+                        writes.Add(BuildMonthLogWrite(baseDocs, item.MonthLogPayload, nowIso));
+                        hasLogs = true;
                         break;
                     case MutationType.UpdateConfig when item.ConfigPayload is not null:
                         latestCfgPayload = item.ConfigPayload;
@@ -401,6 +414,7 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             string newCatsRev = hasCat ? GenerateRevisionStamp() : snapshot.Config.CategoriesRev;
             string newActsRev = hasAct ? GenerateRevisionStamp() : snapshot.Config.ActivitiesRev;
             string newCfgRev = hasCfg ? GenerateRevisionStamp() : snapshot.Config.ConfigRev;
+            string newLogsRev = hasLogs ? GenerateRevisionStamp() : snapshot.Config.LogsRev;
 
             var configFields = new Dictionary<string, object>
             {
@@ -418,6 +432,11 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             {
                 configFields["activitiesRev"] = new { stringValue = newActsRev };
                 configMask.Add("activitiesRev");
+            }
+            if (hasLogs)
+            {
+                configFields["logsRev"] = new { stringValue = newLogsRev };
+                configMask.Add("logsRev");
             }
             if (hasCfg && latestCfgPayload is not null)
             {
@@ -460,6 +479,11 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             {
                 snapshot.Config.ConfigRev = newCfgRev;
                 snapshot.SyncedConfigRev = newCfgRev;
+            }
+            if (hasLogs)
+            {
+                snapshot.Config.LogsRev = newLogsRev;
+                snapshot.SyncedLogsRev = newLogsRev;
             }
             await _cacheStore.SaveSnapshotAsync(snapshot);
 
@@ -537,8 +561,8 @@ public sealed class ResilientFirestoreWatcher : IDisposable
             var snapshot = await _cacheStore.LoadSnapshotAsync();
             List<OfflineMutation> pendingStructural = await _cacheStore.LoadMutationsAsync();
 
-            bool pendingCat = pendingStructural.Any(m => m.Type == MutationType.UpsertCategory);
-            bool pendingAct = pendingStructural.Any(m => m.Type == MutationType.UpsertActivity);
+            bool pendingCat = pendingStructural.Any(m => m.Type is MutationType.UpsertCategory or MutationType.DeleteCategory);
+            bool pendingAct = pendingStructural.Any(m => m.Type is MutationType.UpsertActivity or MutationType.DeleteActivity);
             bool pendingCfg = pendingStructural.Any(m => m.Type == MutationType.UpdateConfig);
 
             bool legacyMetaDue = (DateTime.UtcNow - _lastLegacyMetaPullUtc).TotalMinutes >= 10;
@@ -727,8 +751,8 @@ public sealed class ResilientFirestoreWatcher : IDisposable
 
             var snapshot = await _cacheStore.LoadSnapshotAsync();
             List<OfflineMutation> pendingStructural = await _cacheStore.LoadMutationsAsync();
-            bool pendingCat = pendingStructural.Any(m => m.Type == MutationType.UpsertCategory);
-            bool pendingAct = pendingStructural.Any(m => m.Type == MutationType.UpsertActivity);
+            bool pendingCat = pendingStructural.Any(m => m.Type is MutationType.UpsertCategory or MutationType.DeleteCategory);
+            bool pendingAct = pendingStructural.Any(m => m.Type is MutationType.UpsertActivity or MutationType.DeleteActivity);
             bool pendingCfg = pendingStructural.Any(m => m.Type == MutationType.UpdateConfig);
 
             string lastOrigin = "PC";
@@ -890,6 +914,32 @@ public sealed class ResilientFirestoreWatcher : IDisposable
                     ["categoriesRev"] = new { stringValue = cfg.CategoriesRev ?? string.Empty },
                     ["activitiesRev"] = new { stringValue = cfg.ActivitiesRev ?? string.Empty },
                     ["configRev"] = new { stringValue = cfg.ConfigRev ?? string.Empty },
+                    ["lastModifiedBy"] = new { stringValue = "PC" },
+                    ["updatedAt"] = new { stringValue = nowIso }
+                }
+            }
+        };
+    }
+
+    private static object BuildMonthLogWrite(string baseDocs, MonthlyActivityLog log, string nowIso)
+    {
+        string logDocId = $"logs_{log.YearMonth.Replace('-', '_')}";
+        var dayFields = new Dictionary<string, object>();
+        foreach (var (dayKey, ids) in log.Days)
+        {
+            var values = ids.Select(id => (object)new { stringValue = id }).ToArray();
+            dayFields[dayKey] = new { arrayValue = new { values } };
+        }
+
+        return new
+        {
+            update = new
+            {
+                name = $"{baseDocs}/activity_logs/{logDocId}",
+                fields = new Dictionary<string, object>
+                {
+                    ["yearMonth"] = new { stringValue = log.YearMonth },
+                    ["days"] = new { mapValue = new { fields = dayFields } },
                     ["lastModifiedBy"] = new { stringValue = "PC" },
                     ["updatedAt"] = new { stringValue = nowIso }
                 }

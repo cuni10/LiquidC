@@ -322,6 +322,30 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+
+                            <Border Height="1"
+                                    Width="22"
+                                    HorizontalAlignment="Center"
+                                    Background="#22FFFFFF"
+                                    Margin="0,2" />
+
+                            <Button Width="42"
+                                    Height="42"
+                                    Style="{StaticResource LiquidCircleButtonStyle}"
+                                    Background="{x:Bind ViewModel.RailStatsBackground, Mode=OneWay}"
+                                    BorderBrush="Transparent"
+                                    Click="OnToggleStatsViewClick"
+                                    ToolTipService.ToolTip="Estadísticas">
+                                <Path Width="18"
+                                      Height="18"
+                                      Data="{x:Bind vm:SolarSystemIcons.Chart16}"
+                                      Stroke="{x:Bind ViewModel.RailStatsForeground, Mode=OneWay}"
+                                      StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      UseLayoutRounding="True" />
+                            </Button>
                         </StackPanel>
                     </Grid>
 
@@ -373,59 +397,65 @@
                           HorizontalScrollBarVisibility="Disabled">
                 <Grid MaxWidth="1260" HorizontalAlignment="Stretch">
                     <StackPanel Spacing="18" Padding="24,108,24,78">
+                        <StackPanel Spacing="18"
+                                    Visibility="{x:Bind ViewModel.DashboardContentVisibility, Mode=OneWay}">
+                            <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR -->
+                            <Grid>
+                                <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
+                                <Border BorderBrush="{StaticResource OutlineVariantBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="24"
+                                        Background="Transparent"
+                                        IsHitTestVisible="False" />
+                                <StackPanel Margin="18" Spacing="14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
 
-                        <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR -->
-                        <Grid>
-                            <Border Background="{StaticResource SurfaceContainerBrush}" CornerRadius="24" />
-                            <Border BorderBrush="{StaticResource OutlineVariantBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="24"
-                                    Background="Transparent"
-                                    IsHitTestVisible="False" />
-                            <StackPanel Margin="18" Spacing="14">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                            <Path Width="16"
+                                                  Height="16"
+                                                  Data="{x:Bind vm:SolarSystemIcons.Chart16}"
+                                                  Stroke="{StaticResource OnSurfaceVariantBrush}"
+                                                  StrokeThickness="1.6"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round"
+                                                  UseLayoutRounding="True" />
+                                            <TextBlock Text="ACTIVIDAD"
+                                                       FontSize="12"
+                                                       FontWeight="Bold"
+                                                       CharacterSpacing="80"
+                                                       Foreground="{StaticResource OnSurfaceVariantBrush}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
 
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                                        <Path Width="16"
-                                              Height="16"
-                                              Data="{x:Bind vm:SolarSystemIcons.Chart16}"
-                                              Stroke="{StaticResource OnSurfaceVariantBrush}"
-                                              StrokeThickness="1.6"
-                                              StrokeStartLineCap="Round"
-                                              StrokeEndLineCap="Round"
-                                              StrokeLineJoin="Round"
-                                              UseLayoutRounding="True" />
-                                        <TextBlock Text="ACTIVIDAD"
-                                                   FontSize="12"
-                                                   FontWeight="Bold"
-                                                   CharacterSpacing="80"
-                                                   Foreground="{StaticResource OnSurfaceVariantBrush}"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
+                                        <Ellipse Grid.Column="1"
+                                                 Width="9"
+                                                 Height="9"
+                                                 Fill="{x:Bind ViewModel.SyncDotBrush, Mode=OneWay}"
+                                                 VerticalAlignment="Center"
+                                                 UseLayoutRounding="False" />
+                                    </Grid>
 
-                                    <Ellipse Grid.Column="1"
-                                             Width="9"
-                                             Height="9"
-                                             Fill="{x:Bind ViewModel.SyncDotBrush, Mode=OneWay}"
-                                             VerticalAlignment="Center"
-                                             UseLayoutRounding="False" />
-                                </Grid>
+                                    <!-- Grilla Composition GPU anti-aliased (MeasureOverride exacto sin desbordar abajo) -->
+                                    <controls:ActivityMatrixPanel x:Name="ActivityMatrix"
+                                                                  HorizontalAlignment="Stretch" />
+                                </StackPanel>
+                            </Grid>
 
-                                <!-- Grilla Composition GPU anti-aliased (MeasureOverride exacto sin desbordar abajo) -->
-                                <controls:ActivityMatrixPanel x:Name="ActivityMatrix"
-                                                              HorizontalAlignment="Stretch" />
-                            </StackPanel>
-                        </Grid>
+                            <!-- REJILLA BENTO DE CATEGORÍAS CON POOL Y ALTURA COMPLETA DEL CONTENIDO -->
+                            <Grid x:Name="CategoriesHostGrid"
+                                  ColumnSpacing="16"
+                                  RowSpacing="16"
+                                  SizeChanged="OnCategoriesHostSizeChanged" />
+                        </StackPanel>
 
-                        <!-- REJILLA BENTO DE CATEGORÍAS CON POOL Y ALTURA COMPLETA DEL CONTENIDO -->
-                        <Grid x:Name="CategoriesHostGrid"
-                              ColumnSpacing="16"
-                              RowSpacing="16"
-                              SizeChanged="OnCategoriesHostSizeChanged" />
+                        <StackPanel x:Name="StatsContentPanel"
+                                    Spacing="16"
+                                    Visibility="{x:Bind ViewModel.StatsVisibility, Mode=OneWay}" />
                     </StackPanel>
                 </Grid>
             </ScrollViewer>
@@ -566,14 +596,15 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   SizeChanged="OnInspectorScrollMetricsChanged">
                         <StackPanel x:Name="InspectorBodyContent"
-                                    Padding="20,78,20,56"
+                                    Padding="0,0,0,56"
                                     Spacing="12"
                                     SizeChanged="OnInspectorScrollMetricsChanged">
                             <ContentControl x:Name="InspectorMarkdownHost"
                                             HorizontalAlignment="Stretch"
                                             HorizontalContentAlignment="Stretch" />
 
-                            <ItemsControl ItemsSource="{x:Bind ViewModel.InspectedActivityAttachments, Mode=OneWay}">
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.InspectedActivityAttachments, Mode=OneWay}"
+                                          Margin="20,0,20,0">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:AttachmentItem">
                                         <HyperlinkButton Content="{x:Bind Name}"
