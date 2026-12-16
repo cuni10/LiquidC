@@ -73,24 +73,24 @@
                           TintLuminosityOpacity="0.86"
                           FallbackColor="#FF16181E" />
 
-            <SolidColorBrush x:Key="LiquidGlassButtonBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="LiquidGlassButtonBrush" Color="#15B8F500" />
             <LinearGradientBrush x:Key="LiquidGlassSpecularBorderBrush" StartPoint="0.08,0" EndPoint="0.92,1">
-                <GradientStop Color="#52FFFFFF" Offset="0.0" />
-                <GradientStop Color="#1EFFFFFF" Offset="0.26" />
-                <GradientStop Color="#0CFFFFFF" Offset="0.52" />
-                <GradientStop Color="#2EFFFFFF" Offset="1.0" />
+                <GradientStop Color="#48B8F500" Offset="0.0" />
+                <GradientStop Color="#22FFFFFF" Offset="0.28" />
+                <GradientStop Color="#12FFFFFF" Offset="0.54" />
+                <GradientStop Color="#30B8F500" Offset="1.0" />
             </LinearGradientBrush>
 
-            <!-- Óptica Liquid Glass plana y traslúcida para Cápsula Superior -->
+            <!-- Óptica Liquid Glass plana y traslúcida con sutil tinte del color de la app -->
             <LinearGradientBrush x:Key="LiquidGlassNeutralFillGradientBrush" StartPoint="0.5,0" EndPoint="0.5,1">
-                <GradientStop Color="#0DFFFFFF" Offset="0.0" />
-                <GradientStop Color="#07FFFFFF" Offset="0.5" />
-                <GradientStop Color="#0AFFFFFF" Offset="1.0" />
+                <GradientStop Color="#14B8F500" Offset="0.0" />
+                <GradientStop Color="#0AB8F500" Offset="0.5" />
+                <GradientStop Color="#10B8F500" Offset="1.0" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="LiquidGlassCapsuleSpecularRimBrush" StartPoint="0.5,0" EndPoint="0.5,1">
-                <GradientStop Color="#3CFFFFFF" Offset="0.0" />
-                <GradientStop Color="#22FFFFFF" Offset="0.5" />
-                <GradientStop Color="#2AFFFFFF" Offset="1.0" />
+                <GradientStop Color="#4CB8F500" Offset="0.0" />
+                <GradientStop Color="#24FFFFFF" Offset="0.5" />
+                <GradientStop Color="#32B8F500" Offset="1.0" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="LiquidGlassCapsuleDomeSheenBrush" StartPoint="0.5,0" EndPoint="0.5,1">
                 <GradientStop Color="#14FFFFFF" Offset="0.0" />

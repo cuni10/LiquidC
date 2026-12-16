@@ -1,16 +1,158 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum DashboardPage: String, Hashable, Sendable {
+    case main
+    case stats
+}
+
 @MainActor
-private final class ScrollDirectionTracker {
-    var lastY: CGFloat = 0
-    var lastToggleTime: TimeInterval = 0
+private final class BarScrollController: ObservableObject {
+    static let maxHideOffset: CGFloat = 76
+
+    @Published var topBarOffset: CGFloat = 0
+    @Published var isBottomBarCompact: Bool = false
+
+    private var lastY: CGFloat = 0
+    private var lastCompactToggleTime: TimeInterval = 0
+
+    func resetToVisible(animated: Bool = true) {
+        lastY = 0
+        let apply = {
+            self.topBarOffset = 0
+            self.isBottomBarCompact = false
+        }
+        if animated {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { apply() }
+        } else {
+            apply()
+        }
+    }
+
+    func handleScroll(_ metrics: ScrollBarMetrics) {
+        if !metrics.isScrollable {
+            if topBarOffset != 0 || isBottomBarCompact {
+                resetToVisible(animated: true)
+            }
+            lastY = 0
+            return
+        }
+
+        if metrics.offsetY <= 0 {
+            if topBarOffset != 0 {
+                topBarOffset = 0
+            }
+            if isBottomBarCompact {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    isBottomBarCompact = false
+                }
+            }
+            lastY = 0
+            return
+        }
+
+        if metrics.remainingToBottom <= 44 {
+            if metrics.offsetY > lastY {
+                let dy = metrics.offsetY - lastY
+                let nextTop = max(-Self.maxHideOffset, topBarOffset - dy)
+                if abs(nextTop - topBarOffset) >= 0.5 {
+                    topBarOffset = nextTop
+                }
+            }
+            lastY = max(lastY, metrics.offsetY)
+            return
+        }
+
+        let dy = metrics.offsetY - lastY
+        lastY = metrics.offsetY
+        guard abs(dy) >= 0.5 else { return }
+
+        // Seguimiento 1:1 estilo Instagram: al bajar queda arriba y desaparece; al subir vuelve suave
+        let nextTop = min(0, max(-Self.maxHideOffset, topBarOffset - dy))
+        if abs(nextTop - topBarOffset) >= 0.5 {
+            topBarOffset = nextTop
+        }
+
+        let now = Date().timeIntervalSinceReferenceDate
+        if metrics.offsetY <= 18 {
+            if isBottomBarCompact {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    isBottomBarCompact = false
+                }
+                lastCompactToggleTime = now
+            }
+        } else if dy > 6 && nextTop <= -Self.maxHideOffset + 12 && metrics.offsetY > 40 {
+            if !isBottomBarCompact && (now - lastCompactToggleTime) > 0.16 {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    isBottomBarCompact = true
+                }
+                lastCompactToggleTime = now
+            }
+        } else if dy < -6 && nextTop >= -24 {
+            if isBottomBarCompact && (now - lastCompactToggleTime) > 0.16 {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    isBottomBarCompact = false
+                }
+                lastCompactToggleTime = now
+            }
+        }
+    }
+
+    func handleScrollIdle(isScrolling: Bool) {
+        guard !isScrolling else { return }
+        guard topBarOffset < 0 && topBarOffset > -Self.maxHideOffset else { return }
+        if lastY < Self.maxHideOffset {
+            topBarOffset = -lastY
+            return
+        }
+        let target: CGFloat = topBarOffset > -Self.maxHideOffset * 0.5 ? 0 : -Self.maxHideOffset
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+            topBarOffset = target
+        }
+    }
 }
 
 private struct ScrollBarMetrics: Equatable, Sendable {
     let offsetY: CGFloat
     let remainingToBottom: CGFloat
     let isScrollable: Bool
+}
+
+private struct TopBarOverlayHost: View {
+    @ObservedObject var store: FirestoreManager
+    @ObservedObject var barScroll: BarScrollController
+    let isShowingStats: Bool
+    let onOpenNewActivity: () -> Void
+    let onOpenSettings: () -> Void
+
+    var body: some View {
+        let offsetY = isShowingStats ? -BarScrollController.maxHideOffset - 12 : barScroll.topBarOffset
+        let progress = isShowingStats ? 0.0 : max(0.0, min(1.0, 1.0 + (barScroll.topBarOffset / 58.0)))
+
+        LiquidGlassTopBar(
+            store: store,
+            onOpenNewActivity: onOpenNewActivity,
+            onOpenSettings: onOpenSettings
+        )
+        .offset(y: offsetY)
+        .opacity(progress)
+        .allowsHitTesting(!isShowingStats && barScroll.topBarOffset > -28)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isShowingStats)
+    }
+}
+
+private struct BottomBarOverlayHost: View {
+    @ObservedObject var store: FirestoreManager
+    @ObservedObject var barScroll: BarScrollController
+    @Binding var isShowingStats: Bool
+
+    var body: some View {
+        LiquidGlassBottomBar(
+            store: store,
+            isShowingStats: $isShowingStats,
+            isCompact: isShowingStats ? false : barScroll.isBottomBarCompact
+        )
+    }
 }
 
 struct DashboardView: View {
@@ -23,9 +165,8 @@ struct DashboardView: View {
     @State private var isCreatingNewActivity = false
     @State private var preselectedCategoryIdForNew: String? = nil
     @State private var isShowingSettings = false
-    @State private var isShowingStats = false
-    @State private var isBottomBarCompact = false
-    @State private var scrollTracker = ScrollDirectionTracker()
+    @State private var activePage: DashboardPage? = .main
+    @StateObject private var barScroll = BarScrollController()
     @State private var inspectedHistoryDate: Date?
     @State private var isShowingHistoryAlert = false
 
@@ -64,131 +205,51 @@ struct DashboardView: View {
                 initialLoadingOverlay
                     .transition(.opacity)
             } else if store.isLoggedIn {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 16) {
-                        if isShowingStats {
-                            StatsDashboardSectionView(store: store)
-                        } else {
-                            ProgressiveGitHubGridView(store: store) { pastDate in
-                                inspectedHistoryDate = pastDate
-                                isShowingHistoryAlert = true
-                            }
-
-                            ForEach(store.visibleDashboardCategories) { category in
-                                categorySection(for: category)
-                                    .opacity(store.draggingCategoryId == category.id ? 0.55 : 1.0)
-                                    .onDrag {
-                                        store.draggingCategoryId = category.id
-                                        let provider = LifecycleItemProvider(object: category.id as NSString)
-                                        let sourceId = category.id
-                                        let storeRef = store
-                                        provider.onEnd = {
-                                            Task { @MainActor in
-                                                storeRef.finishCategoryDrag(expectedSourceId: sourceId)
-                                            }
-                                        }
-                                        return provider
-                                    }
-                                    .onDrop(
-                                        of: [.text],
-                                        delegate: CategoryDropDelegate(targetId: category.id, store: store)
-                                    )
-                            }
+                let isStatsBinding = Binding<Bool>(
+                    get: { activePage == .stats },
+                    set: { wantStats in
+                        withAnimation(.snappy(duration: 0.24)) {
+                            activePage = wantStats ? .stats : .main
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, isShowingStats ? 12 : 64)
-                    .padding(.bottom, 96)
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 32, coordinateSpace: .local)
-                        .onEnded { value in
-                            guard store.draggingCategoryId == nil else { return }
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            guard abs(dx) > 60 && abs(dx) > abs(dy) * 1.7 else { return }
-                            toggleStatsBySwipe()
-                        }
                 )
-                .onScrollGeometryChange(for: ScrollBarMetrics.self) { geo in
-                    let rawY = (geo.contentOffset.y + geo.contentInsets.top).rounded()
-                    let remaining = (geo.contentSize.height - geo.visibleRect.maxY).rounded()
-                    let canScroll = (geo.contentSize.height - geo.visibleRect.height) > 60
-                    return ScrollBarMetrics(offsetY: rawY, remainingToBottom: remaining, isScrollable: canScroll)
-                } action: { _, metrics in
-                    if !metrics.isScrollable {
-                        if isBottomBarCompact {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                isBottomBarCompact = false
-                            }
-                        }
-                        scrollTracker.lastY = 0
-                        return
-                    }
 
-                    if metrics.offsetY <= 16 {
-                        if isBottomBarCompact {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                isBottomBarCompact = false
-                            }
-                            scrollTracker.lastToggleTime = Date().timeIntervalSinceReferenceDate
-                        }
-                        scrollTracker.lastY = max(0, metrics.offsetY)
-                        return
-                    }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        mainActivityPage
+                            .containerRelativeFrame(.horizontal)
+                            .id(DashboardPage.main)
 
-                    if metrics.remainingToBottom <= 44 {
-                        scrollTracker.lastY = max(scrollTracker.lastY, metrics.offsetY)
-                        return
+                        statsPage
+                            .containerRelativeFrame(.horizontal)
+                            .id(DashboardPage.stats)
                     }
-
-                    let delta = metrics.offsetY - scrollTracker.lastY
-                    let now = Date().timeIntervalSinceReferenceDate
-
-                    if delta > 16 && metrics.offsetY > 36 {
-                        if !isBottomBarCompact && (now - scrollTracker.lastToggleTime) > 0.16 {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                isBottomBarCompact = true
-                            }
-                            scrollTracker.lastToggleTime = now
-                        }
-                        scrollTracker.lastY = metrics.offsetY
-                    } else if delta < -26 {
-                        if isBottomBarCompact && (now - scrollTracker.lastToggleTime) > 0.16 {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                isBottomBarCompact = false
-                            }
-                            scrollTracker.lastToggleTime = now
-                        }
-                        scrollTracker.lastY = metrics.offsetY
-                    } else if (!isBottomBarCompact && delta < 0) || (isBottomBarCompact && delta > 0) {
-                        scrollTracker.lastY = metrics.offsetY
-                    }
+                    .scrollTargetLayout()
                 }
-                .onDrop(of: [.text], isTargeted: nil) { _ in
-                    store.finishCategoryDrag()
-                    return false
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $activePage)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .scrollDisabled(store.draggingCategoryId != nil)
+                .onChange(of: activePage) { _, _ in
+                    barScroll.resetToVisible(animated: true)
                 }
                 .overlay(alignment: .top) {
-                    let hideTop = isShowingStats || isBottomBarCompact
-                    LiquidGlassTopBar(
+                    TopBarOverlayHost(
                         store: store,
+                        barScroll: barScroll,
+                        isShowingStats: activePage == .stats,
                         onOpenNewActivity: {
                             preselectedCategoryIdForNew = nil
                             isCreatingNewActivity = true
                         },
                         onOpenSettings: { isShowingSettings = true }
                     )
-                    .offset(y: hideTop ? -84 : 0)
-                    .opacity(hideTop ? 0 : 1)
-                    .allowsHitTesting(!hideTop)
-                    .animation(.spring(response: 0.30, dampingFraction: 0.85), value: hideTop)
                 }
                 .overlay(alignment: .bottom) {
-                    LiquidGlassBottomBar(
+                    BottomBarOverlayHost(
                         store: store,
-                        isShowingStats: $isShowingStats,
-                        isCompact: isBottomBarCompact
+                        barScroll: barScroll,
+                        isShowingStats: isStatsBinding
                     )
                 }
                 .transition(.opacity)
@@ -239,11 +300,62 @@ struct DashboardView: View {
         }
     }
 
-    private func toggleStatsBySwipe() {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        withAnimation(.snappy(duration: 0.22)) {
-            isBottomBarCompact = false
-            isShowingStats.toggle()
+    private var mainActivityPage: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 16) {
+                ProgressiveGitHubGridView(store: store) { pastDate in
+                    inspectedHistoryDate = pastDate
+                    isShowingHistoryAlert = true
+                }
+
+                ForEach(store.visibleDashboardCategories) { category in
+                    categorySection(for: category)
+                        .opacity(store.draggingCategoryId == category.id ? 0.55 : 1.0)
+                        .onDrag {
+                            store.draggingCategoryId = category.id
+                            let provider = LifecycleItemProvider(object: category.id as NSString)
+                            let sourceId = category.id
+                            let storeRef = store
+                            provider.onEnd = {
+                                Task { @MainActor in
+                                    storeRef.finishCategoryDrag(expectedSourceId: sourceId)
+                                }
+                            }
+                            return provider
+                        }
+                        .onDrop(
+                            of: [.text],
+                            delegate: CategoryDropDelegate(targetId: category.id, store: store)
+                        )
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 78)
+            .padding(.bottom, 96)
+        }
+        .onScrollGeometryChange(for: ScrollBarMetrics.self) { geo in
+            let rawY = (geo.contentOffset.y + geo.contentInsets.top).rounded()
+            let remaining = (geo.contentSize.height - geo.visibleRect.maxY).rounded()
+            let canScroll = (geo.contentSize.height - geo.visibleRect.height) > 60
+            return ScrollBarMetrics(offsetY: rawY, remainingToBottom: remaining, isScrollable: canScroll)
+        } action: { _, metrics in
+            barScroll.handleScroll(metrics)
+        }
+        .onScrollPhaseChange { _, newPhase in
+            barScroll.handleScrollIdle(isScrolling: newPhase.isScrolling)
+        }
+        .onDrop(of: [.text], isTargeted: nil) { _ in
+            store.finishCategoryDrag()
+            return false
+        }
+    }
+
+    private var statsPage: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            StatsDashboardSectionView(store: store)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 96)
         }
     }
 
@@ -368,10 +480,10 @@ struct DashboardView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.onSurfaceVariant)
+                        .foregroundStyle(Color.neonLime.opacity(0.90))
                         .frame(width: 28, height: 28)
-                        .background(Color.white.opacity(0.06), in: Circle())
-                        .overlay(Circle().stroke(Color.outlineVariantStroke, lineWidth: 1))
+                        .background(Color.neonLime.opacity(0.11), in: Circle())
+                        .overlay(Circle().stroke(Color.neonLime.opacity(0.26), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }

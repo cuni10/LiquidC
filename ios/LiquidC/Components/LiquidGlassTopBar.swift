@@ -18,18 +18,35 @@ struct LiquidGlassTopBar: View {
             ZStack {
                 HStack {
                     Button(action: onOpenSettings) {
-                        SolarIcon(kind: .settings, size: 18, color: .onSurfaceVariant, lineWidth: 1.8)
+                        SolarIcon(kind: .settings, size: 18, color: .neonLime.opacity(0.88), lineWidth: 1.8)
                             .frame(width: 40, height: 40)
                     }
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(Color.neonLime.opacity(0.11)).interactive(), in: .circle)
+                    .overlay(
+                        Circle().strokeBorder(Color.neonLime.opacity(0.26), lineWidth: 0.9)
+                    )
+                    .shadow(color: .black.opacity(0.34), radius: 10, y: 4)
 
                     Spacer()
 
                     Button(action: onOpenNewActivity) {
-                        SolarIcon(kind: .addCircle, size: 20, color: .neonLime, lineWidth: 1.9)
+                        SolarIcon(kind: .addCircle, size: 20, color: .neonLime, lineWidth: 1.95)
                             .frame(width: 40, height: 40)
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(Color.neonLime.opacity(0.24)).interactive(), in: .circle)
+                    .overlay(
+                        Circle().strokeBorder(
+                            LinearGradient(
+                                colors: [Color.neonLime.opacity(0.55), Color.neonLime.opacity(0.20)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
+                    )
+                    .shadow(color: .black.opacity(0.38), radius: 10, y: 4)
                 }
 
                 // Cápsula Hoy / Ayer centrada exactamente en el medio de la barra superior
@@ -48,10 +65,11 @@ struct LiquidGlassTopBar: View {
                         .padding(.horizontal, 14)
                         .frame(height: 32)
                         .background(
-                            isTodaySelected ? Color.surfaceContainerHigh : Color.clear,
+                            isTodaySelected ? Color.neonLime.opacity(0.18) : Color.clear,
                             in: Capsule()
                         )
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         withAnimation(.snappy(duration: 0.18)) {
@@ -64,17 +82,29 @@ struct LiquidGlassTopBar: View {
                             .padding(.horizontal, 14)
                             .frame(height: 32)
                             .background(
-                                isYesterdaySelected ? Color.surfaceContainerHigh : Color.clear,
+                                isYesterdaySelected ? Color.neonLime.opacity(0.18) : Color.clear,
                                 in: Capsule()
                             )
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(4)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.regular.tint(Color.neonLime.opacity(0.11)).interactive(), in: .capsule)
+                .overlay(
+                    Capsule().strokeBorder(
+                        LinearGradient(
+                            colors: [Color.neonLime.opacity(0.32), Color.white.opacity(0.12), Color.neonLime.opacity(0.20)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.95
+                    )
+                )
+                .shadow(color: .black.opacity(0.34), radius: 10, y: 4)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            .padding(.top, 2)
+            .padding(.bottom, 4)
         }
     }
 }

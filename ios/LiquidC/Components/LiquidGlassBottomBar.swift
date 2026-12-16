@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Barra inferior nativa iOS 26 Liquid Glass estilo Instagram:
 /// Máximo 5 íconos bien espaciados (`Todas` + hasta 3 categorías + `Estadísticas`),
-/// contrayéndose al bajar y expandiéndose al subir.
+/// con tinte sutil del color de la app para diferenciarse del fondo.
 struct LiquidGlassBottomBar: View {
     @ObservedObject var store: FirestoreManager
     @Binding var isShowingStats: Bool
@@ -33,10 +33,11 @@ struct LiquidGlassBottomBar: View {
                     )
                     .frame(width: buttonSize, height: buttonSize)
                     .background(
-                        isAllSelected ? Color.neonLime.opacity(0.16) : Color.clear,
+                        isAllSelected ? Color.neonLime.opacity(0.20) : Color.clear,
                         in: Circle()
                     )
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Todas")
 
                 ForEach(store.bottomBarCategories) { category in
@@ -56,15 +57,16 @@ struct LiquidGlassBottomBar: View {
                         )
                         .frame(width: buttonSize, height: buttonSize)
                         .background(
-                            isSelected ? Color.neonLime.opacity(0.16) : Color.clear,
+                            isSelected ? Color.neonLime.opacity(0.20) : Color.clear,
                             in: Circle()
                         )
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(category.name)
                 }
 
                 Capsule()
-                    .fill(Color.white.opacity(0.22))
+                    .fill(Color.neonLime.opacity(0.28))
                     .frame(width: 1.5, height: isCompact ? 16 : 22)
 
                 Button {
@@ -81,16 +83,29 @@ struct LiquidGlassBottomBar: View {
                     )
                     .frame(width: buttonSize, height: buttonSize)
                     .background(
-                        isShowingStats ? Color.neonLime.opacity(0.16) : Color.clear,
+                        isShowingStats ? Color.neonLime.opacity(0.20) : Color.clear,
                         in: Circle()
                     )
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Estadísticas")
             }
             .padding(.horizontal, capsuleHorizontalPadding)
             .padding(.vertical, capsuleVerticalPadding)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .opacity(isCompact ? 0.90 : 1.0)
+            .background(Color.liquidDeepSurface.opacity(0.36), in: Capsule())
+            .glassEffect(.regular.tint(Color.neonLime.opacity(0.14)).interactive(), in: .capsule)
+            .overlay(
+                Capsule().strokeBorder(
+                    LinearGradient(
+                        colors: [Color.neonLime.opacity(0.40), Color.white.opacity(0.14), Color.neonLime.opacity(0.24)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+            )
+            .shadow(color: .black.opacity(0.46), radius: 16, y: 6)
+            .opacity(isCompact ? 0.94 : 1.0)
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .padding(.bottom, isCompact ? 1 : 4)

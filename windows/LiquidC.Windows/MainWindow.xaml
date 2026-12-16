@@ -397,7 +397,7 @@
                           HorizontalScrollBarVisibility="Disabled"
                           ViewChanged="OnWorkspaceScrollViewChanged">
                 <Grid MaxWidth="1260" HorizontalAlignment="Stretch">
-                    <StackPanel Spacing="18" Padding="24,108,24,78">
+                    <StackPanel Spacing="18" Padding="24,114,24,78">
                         <StackPanel Spacing="18"
                                     Visibility="{x:Bind ViewModel.DashboardContentVisibility, Mode=OneWay}">
                             <!-- PANEL ACTIVIDAD HORIZONTAL SUPERIOR -->
@@ -495,7 +495,7 @@
                   VerticalAlignment="Top"
                   MaxWidth="1260"
                   HorizontalAlignment="Stretch"
-                  Padding="24,38,24,0"
+                  Padding="24,28,24,0"
                   Canvas.ZIndex="2"
                   Visibility="{x:Bind ViewModel.DashboardContentVisibility, Mode=OneWay}">
                 <Grid.RenderTransform>
