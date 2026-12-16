@@ -1060,7 +1060,6 @@ public sealed partial class MainWindow : Window
         var kpiGrid = new Grid { ColumnSpacing = 14 };
         kpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         kpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        kpiGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         Border BuildKpiCard(string label, string value, bool accent = false)
         {
@@ -1094,17 +1093,14 @@ public sealed partial class MainWindow : Window
 
         var kpi1 = BuildKpiCard("Completadas", totalCompletions.ToString(), accent: true);
         var kpi2 = BuildKpiCard("Días activos", $"{activeDays}/{totalDays}");
-        var kpi3 = BuildKpiCard("Más realizada", topName);
         Grid.SetColumn(kpi1, 0);
         Grid.SetColumn(kpi2, 1);
-        Grid.SetColumn(kpi3, 2);
         kpiGrid.Children.Add(kpi1);
         kpiGrid.Children.Add(kpi2);
-        kpiGrid.Children.Add(kpi3);
         StatsContentPanel.Children.Add(kpiGrid);
 
         var listStack = new StackPanel { Spacing = 12 };
-        listStack.Children.Add(CreateModalSectionHeader("ACTIVIDADES MÁS REALIZADAS"));
+        listStack.Children.Add(CreateModalSectionHeader("ACTIVIDADES"));
 
         if (items.Count == 0 || totalCompletions == 0)
         {
@@ -1250,7 +1246,7 @@ public sealed partial class MainWindow : Window
             ViewModel.InspectedActivity?.MarkdownContent,
             lineIdx => _ = ToggleInspectedMarkdownTaskAsync(lineIdx),
             containerPadding: new Thickness(20, 78, 20, 20),
-            minHeight: 420);
+            minHeight: Math.Max(420, InspectorScrollViewer.ViewportHeight - 16));
         InspectorRootGrid.UpdateLayout();
         if (resetScroll)
         {
@@ -1275,7 +1271,17 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnInspectorScrollMetricsChanged(object sender, SizeChangedEventArgs e)
-        => UpdateInspectorScrollBlurVisibility();
+    {
+        if (InspectorMarkdownHost.Content is FrameworkElement mdRoot && InspectorScrollViewer.ViewportHeight > 120)
+        {
+            double targetMin = Math.Max(220, InspectorScrollViewer.ViewportHeight - (ViewModel.InspectedActivityAttachments.Count > 0 ? 72 : 16));
+            if (Math.Abs(mdRoot.MinHeight - targetMin) > 2)
+            {
+                mdRoot.MinHeight = targetMin;
+            }
+        }
+        UpdateInspectorScrollBlurVisibility();
+    }
 
     private void UpdateInspectorScrollBlurVisibility()
     {

@@ -465,7 +465,6 @@
 
                         <StackPanel x:Name="StatsContentPanel"
                                     Spacing="16"
-                                    Margin="0,-66,0,0"
                                     Visibility="{x:Bind ViewModel.StatsVisibility, Mode=OneWay}" />
                     </StackPanel>
                 </Grid>
@@ -612,7 +611,7 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   SizeChanged="OnInspectorScrollMetricsChanged">
                         <StackPanel x:Name="InspectorBodyContent"
-                                    Padding="0,0,0,56"
+                                    Padding="0,0,0,12"
                                     Spacing="12"
                                     SizeChanged="OnInspectorScrollMetricsChanged">
                             <ContentControl x:Name="InspectorMarkdownHost"

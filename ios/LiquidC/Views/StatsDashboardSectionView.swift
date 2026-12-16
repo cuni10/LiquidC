@@ -118,12 +118,11 @@ struct StatsDashboardSectionView: View {
             HStack(spacing: 10) {
                 kpiTile(title: "COMPLETADAS", value: "\(stats.totalCompletions)", accent: true)
                 kpiTile(title: "DÍAS ACTIVOS", value: "\(stats.activeDays)/\(stats.totalDays)", accent: false)
-                kpiTile(title: "TOP", value: stats.topName, accent: false)
             }
 
             // Ranking con barras horizontales
             VStack(alignment: .leading, spacing: 12) {
-                Text("ACTIVIDADES MÁS REALIZADAS")
+                Text("ACTIVIDADES")
                     .font(.system(size: 11, weight: .bold))
                     .tracking(0.9)
                     .foregroundStyle(Color.onSurfaceVariant)

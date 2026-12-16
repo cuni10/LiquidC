@@ -9,7 +9,8 @@ private final class ScrollDirectionTracker {
 
 private struct ScrollBarMetrics: Equatable, Sendable {
     let offsetY: CGFloat
-    let maxOffsetY: CGFloat
+    let remainingToBottom: CGFloat
+    let isScrollable: Bool
 }
 
 struct DashboardView: View {
@@ -105,19 +106,17 @@ struct DashboardView: View {
                             guard store.draggingCategoryId == nil else { return }
                             let dx = value.translation.width
                             let dy = value.translation.height
-                            guard abs(dx) > 60 && abs(dx) > abs(dy) * 1.6 else { return }
-                            switchPanelBySwipe(step: dx < 0 ? 1 : -1)
+                            guard abs(dx) > 60 && abs(dx) > abs(dy) * 1.7 else { return }
+                            toggleStatsBySwipe()
                         }
                 )
                 .onScrollGeometryChange(for: ScrollBarMetrics.self) { geo in
                     let rawY = (geo.contentOffset.y + geo.contentInsets.top).rounded()
-                    let scrollableHeight = max(
-                        0,
-                        (geo.contentSize.height - geo.containerSize.height + geo.contentInsets.top + geo.contentInsets.bottom).rounded()
-                    )
-                    return ScrollBarMetrics(offsetY: rawY, maxOffsetY: scrollableHeight)
+                    let remaining = (geo.contentSize.height - geo.visibleRect.maxY).rounded()
+                    let canScroll = (geo.contentSize.height - geo.visibleRect.height) > 60
+                    return ScrollBarMetrics(offsetY: rawY, remainingToBottom: remaining, isScrollable: canScroll)
                 } action: { _, metrics in
-                    if metrics.maxOffsetY < 60 {
+                    if !metrics.isScrollable {
                         if isBottomBarCompact {
                             withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 isBottomBarCompact = false
@@ -127,34 +126,26 @@ struct DashboardView: View {
                         return
                     }
 
-                    if metrics.offsetY <= 0 {
+                    if metrics.offsetY <= 16 {
                         if isBottomBarCompact {
                             withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 isBottomBarCompact = false
                             }
+                            scrollTracker.lastToggleTime = Date().timeIntervalSinceReferenceDate
                         }
-                        scrollTracker.lastY = 0
+                        scrollTracker.lastY = max(0, metrics.offsetY)
                         return
                     }
 
-                    let bottomGuard = max(0, metrics.maxOffsetY - 26)
-                    if metrics.offsetY >= bottomGuard {
-                        scrollTracker.lastY = min(metrics.offsetY, metrics.maxOffsetY)
+                    if metrics.remainingToBottom <= 44 {
+                        scrollTracker.lastY = max(scrollTracker.lastY, metrics.offsetY)
                         return
                     }
 
                     let delta = metrics.offsetY - scrollTracker.lastY
                     let now = Date().timeIntervalSinceReferenceDate
 
-                    if metrics.offsetY <= 18 {
-                        if isBottomBarCompact {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                isBottomBarCompact = false
-                            }
-                            scrollTracker.lastToggleTime = now
-                        }
-                        scrollTracker.lastY = metrics.offsetY
-                    } else if delta > 16 && metrics.offsetY > 40 {
+                    if delta > 16 && metrics.offsetY > 36 {
                         if !isBottomBarCompact && (now - scrollTracker.lastToggleTime) > 0.16 {
                             withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 isBottomBarCompact = true
@@ -162,7 +153,7 @@ struct DashboardView: View {
                             scrollTracker.lastToggleTime = now
                         }
                         scrollTracker.lastY = metrics.offsetY
-                    } else if delta < -22 {
+                    } else if delta < -26 {
                         if isBottomBarCompact && (now - scrollTracker.lastToggleTime) > 0.16 {
                             withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 isBottomBarCompact = false
@@ -248,45 +239,11 @@ struct DashboardView: View {
         }
     }
 
-    private func switchPanelBySwipe(step: Int) {
-        enum PanelSlot: Equatable {
-            case all
-            case category(String)
-            case stats
-        }
-
-        var slots: [PanelSlot] = [.all]
-        slots.append(contentsOf: store.bottomBarCategories.map { .category($0.id) })
-        slots.append(.stats)
-
-        let currentSlot: PanelSlot
-        if isShowingStats {
-            currentSlot = .stats
-        } else if let filterId = store.activeCategoryFilterId {
-            currentSlot = .category(filterId)
-        } else {
-            currentSlot = .all
-        }
-
-        guard let currentIdx = slots.firstIndex(of: currentSlot) else { return }
-        let nextIdx = max(0, min(slots.count - 1, currentIdx + step))
-        guard nextIdx != currentIdx else { return }
-
+    private func toggleStatsBySwipe() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         withAnimation(.snappy(duration: 0.22)) {
             isBottomBarCompact = false
-            switch slots[nextIdx] {
-            case .all:
-                isShowingStats = false
-                store.toggleCategoryFilter(nil)
-            case .category(let catId):
-                isShowingStats = false
-                if store.activeCategoryFilterId != catId {
-                    store.toggleCategoryFilter(catId)
-                }
-            case .stats:
-                isShowingStats = true
-            }
+            isShowingStats.toggle()
         }
     }
 

@@ -5,14 +5,21 @@ using Markdig;
 using Markdig.Extensions.TaskLists;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
+using Microsoft.UI;
+using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
+using Windows.System;
 using Windows.UI;
+using Windows.UI.Core;
 using Windows.UI.Text;
 using MdBlock = Markdig.Syntax.Block;
 using XamlInline = Microsoft.UI.Xaml.Documents.Inline;
@@ -87,10 +94,11 @@ public static class MinimalMarkdownRenderer
             TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            Padding = containerPadding ?? new Thickness(0),
-            MinHeight = minHeight
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = containerPadding ?? new Thickness(0)
         };
+
+        var checkButtons = new List<Button>();
 
         if (string.IsNullOrWhiteSpace(normalized) || normalized.Trim() == "—")
         {
@@ -102,13 +110,13 @@ public static class MinimalMarkdownRenderer
                 Foreground = TextMutedBrush
             });
             rtb.Blocks.Add(emptyParagraph);
-            return rtb;
+            return new MarkdownSelectionSurface(rtb, checkButtons, minHeight);
         }
 
         // Parseamos sin recortar líneas iniciales para que los índices de línea de Markdig coincidan con Split('\n').
         MarkdownDocument doc = Markdown.Parse(normalized, Pipeline);
-        RenderContainerBlocks(doc, rtb, listDepth: 0, quoteDepth: 0, listMarker: null, isTaskItem: false, isTaskChecked: false, onToggleTaskLine);
-        return rtb;
+        RenderContainerBlocks(doc, rtb, listDepth: 0, quoteDepth: 0, listMarker: null, isTaskItem: false, isTaskChecked: false, onToggleTaskLine, checkButtons);
+        return new MarkdownSelectionSurface(rtb, checkButtons, minHeight);
     }
 
     private static void RenderContainerBlocks(
@@ -119,7 +127,8 @@ public static class MinimalMarkdownRenderer
         XamlInline? listMarker,
         bool isTaskItem,
         bool isTaskChecked,
-        Action<int>? onToggleTaskLine)
+        Action<int>? onToggleTaskLine,
+        List<Button> checkButtons)
     {
         XamlInline? pendingMarker = listMarker;
         bool pendingTaskItem = isTaskItem;
@@ -127,7 +136,7 @@ public static class MinimalMarkdownRenderer
 
         foreach (MdBlock block in container)
         {
-            RenderBlock(block, rtb, listDepth, quoteDepth, ref pendingMarker, ref pendingTaskItem, ref pendingChecked, onToggleTaskLine);
+            RenderBlock(block, rtb, listDepth, quoteDepth, ref pendingMarker, ref pendingTaskItem, ref pendingChecked, onToggleTaskLine, checkButtons);
         }
     }
 
@@ -139,7 +148,8 @@ public static class MinimalMarkdownRenderer
         ref XamlInline? pendingMarker,
         ref bool pendingTaskItem,
         ref bool pendingChecked,
-        Action<int>? onToggleTaskLine)
+        Action<int>? onToggleTaskLine,
+        List<Button> checkButtons)
     {
         switch (block)
         {
@@ -154,14 +164,14 @@ public static class MinimalMarkdownRenderer
                 break;
 
             case ListBlock list:
-                RenderList(list, rtb, listDepth, quoteDepth, onToggleTaskLine);
+                RenderList(list, rtb, listDepth, quoteDepth, onToggleTaskLine, checkButtons);
                 pendingMarker = null;
                 pendingTaskItem = false;
                 pendingChecked = false;
                 break;
 
             case QuoteBlock quote:
-                RenderContainerBlocks(quote, rtb, listDepth, quoteDepth + 1, pendingMarker, pendingTaskItem, pendingChecked, onToggleTaskLine);
+                RenderContainerBlocks(quote, rtb, listDepth, quoteDepth + 1, pendingMarker, pendingTaskItem, pendingChecked, onToggleTaskLine, checkButtons);
                 pendingMarker = null;
                 pendingTaskItem = false;
                 pendingChecked = false;
@@ -192,7 +202,7 @@ public static class MinimalMarkdownRenderer
             }
 
             case ContainerBlock nestedContainer:
-                RenderContainerBlocks(nestedContainer, rtb, listDepth, quoteDepth, pendingMarker, pendingTaskItem, pendingChecked, onToggleTaskLine);
+                RenderContainerBlocks(nestedContainer, rtb, listDepth, quoteDepth, pendingMarker, pendingTaskItem, pendingChecked, onToggleTaskLine, checkButtons);
                 pendingMarker = null;
                 pendingTaskItem = false;
                 pendingChecked = false;
@@ -289,7 +299,8 @@ public static class MinimalMarkdownRenderer
         RichTextBlock rtb,
         int listDepth,
         int quoteDepth,
-        Action<int>? onToggleTaskLine)
+        Action<int>? onToggleTaskLine,
+        List<Button> checkButtons)
     {
         int index = 1;
         if (list.IsOrdered && int.TryParse(list.OrderedStart, out int startNum) && startNum > 0)
@@ -360,6 +371,7 @@ public static class MinimalMarkdownRenderer
                 {
                     checkButton.Click += (_, _) => onToggleTaskLine(taskLine);
                 }
+                checkButtons.Add(checkButton);
                 marker = new InlineUIContainer { Child = checkButton };
             }
             else
@@ -372,7 +384,7 @@ public static class MinimalMarkdownRenderer
                 };
             }
 
-            RenderContainerBlocks(item, rtb, listDepth + 1, quoteDepth, marker, isTaskItem, isChecked, onToggleTaskLine);
+            RenderContainerBlocks(item, rtb, listDepth + 1, quoteDepth, marker, isTaskItem, isChecked, onToggleTaskLine, checkButtons);
             index++;
         }
     }
@@ -608,5 +620,197 @@ public static class MinimalMarkdownRenderer
             run.FontStyle = global::Windows.UI.Text.FontStyle.Italic;
         }
         return run;
+    }
+}
+
+/// <summary>
+/// Contenedor completo para Markdown que permite iniciar la selección de texto desde cualquier punto vacío
+/// del panel manteniendo el cursor de flecha sobre espacios vacíos y el cursor I (IBeam) únicamente sobre texto.
+/// </summary>
+public sealed class MarkdownSelectionSurface : Grid
+{
+    private sealed class ArrowHitPanel : Grid
+    {
+        public ArrowHitPanel()
+        {
+            Background = new SolidColorBrush(Colors.Transparent);
+            ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+        }
+    }
+
+    private readonly RichTextBlock _rtb;
+    private readonly IReadOnlyList<Button> _checkButtons;
+    private readonly ArrowHitPanel _arrowOverlay;
+    private TextPointer? _dragAnchor;
+    private bool _isDraggingFromEmpty;
+
+    public MarkdownSelectionSurface(RichTextBlock rtb, IReadOnlyList<Button> checkButtons, double minHeight)
+    {
+        _rtb = rtb;
+        _checkButtons = checkButtons;
+
+        Background = new SolidColorBrush(Colors.Transparent);
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        VerticalAlignment = VerticalAlignment.Stretch;
+        MinHeight = minHeight;
+        IsTabStop = true;
+        UseSystemFocusVisuals = false;
+
+        _arrowOverlay = new ArrowHitPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            IsHitTestVisible = true
+        };
+
+        Children.Add(_rtb);
+        Children.Add(_arrowOverlay);
+
+        AddHandler(PointerMovedEvent, new PointerEventHandler(OnSurfacePointerMovedMonitor), handledEventsToo: true);
+        _arrowOverlay.PointerPressed += OnOverlayPointerPressed;
+        _arrowOverlay.PointerMoved += OnOverlayPointerMoved;
+        _arrowOverlay.PointerReleased += OnOverlayPointerEnded;
+        _arrowOverlay.PointerCanceled += OnOverlayPointerEnded;
+        _arrowOverlay.PointerCaptureLost += OnOverlayPointerEnded;
+        KeyDown += OnSurfaceKeyDown;
+    }
+
+    private void OnSurfacePointerMovedMonitor(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isDraggingFromEmpty) return;
+
+        foreach (Button btn in _checkButtons)
+        {
+            Point pBtn = e.GetCurrentPoint(btn).Position;
+            if (pBtn.X >= -2 && pBtn.X <= btn.ActualWidth + 2 &&
+                pBtn.Y >= -2 && pBtn.Y <= btn.ActualHeight + 2)
+            {
+                _arrowOverlay.IsHitTestVisible = false;
+                return;
+            }
+        }
+
+        Point pRtb = e.GetCurrentPoint(_rtb).Position;
+        bool overText = IsPointDirectlyOverTextGlyph(_rtb, pRtb);
+        _arrowOverlay.IsHitTestVisible = !overText;
+    }
+
+    private void OnOverlayPointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        var props = e.GetCurrentPoint(_arrowOverlay).Properties;
+        if (!props.IsLeftButtonPressed) return;
+
+        _isDraggingFromEmpty = true;
+        Focus(FocusState.Pointer);
+        _arrowOverlay.CapturePointer(e.Pointer);
+
+        _dragAnchor = ResolveNearestTextPointer(_rtb, e.GetCurrentPoint(_rtb).Position);
+        if (_dragAnchor is not null)
+        {
+            _rtb.Select(_dragAnchor, _dragAnchor);
+        }
+        e.Handled = true;
+    }
+
+    private void OnOverlayPointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDraggingFromEmpty || _dragAnchor is null) return;
+
+        TextPointer? current = ResolveNearestTextPointer(_rtb, e.GetCurrentPoint(_rtb).Position);
+        if (current is not null)
+        {
+            _rtb.Select(_dragAnchor, current);
+        }
+        e.Handled = true;
+    }
+
+    private void OnOverlayPointerEnded(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDraggingFromEmpty) return;
+        _isDraggingFromEmpty = false;
+        _arrowOverlay.ReleasePointerCaptures();
+    }
+
+    private void OnSurfaceKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.C &&
+            InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down) &&
+            !string.IsNullOrEmpty(_rtb.SelectedText))
+        {
+            var pkg = new DataPackage();
+            pkg.SetText(_rtb.SelectedText);
+            Clipboard.SetContent(pkg);
+            e.Handled = true;
+        }
+    }
+
+    private static TextPointer? ResolveNearestTextPointer(RichTextBlock rtb, Point ptInRtb)
+    {
+        if (rtb.Blocks.Count == 0 || rtb.ActualWidth <= 0 || rtb.ActualHeight <= 0)
+        {
+            return null;
+        }
+        if (ptInRtb.Y < 0) return rtb.ContentStart;
+        if (ptInRtb.Y > rtb.ActualHeight) return rtb.ContentEnd;
+
+        double clampedX = Math.Clamp(ptInRtb.X, 1.0, Math.Max(1.0, rtb.ActualWidth - 1.0));
+        double clampedY = Math.Clamp(ptInRtb.Y, 1.0, Math.Max(1.0, rtb.ActualHeight - 1.0));
+        return rtb.GetPositionFromPoint(new Point(clampedX, clampedY));
+    }
+
+    private static bool IsPointDirectlyOverTextGlyph(RichTextBlock rtb, Point ptInRtb)
+    {
+        if (rtb.Blocks.Count == 0 ||
+            ptInRtb.X < 0 || ptInRtb.Y < 0 ||
+            ptInRtb.X > rtb.ActualWidth || ptInRtb.Y > rtb.ActualHeight)
+        {
+            return false;
+        }
+
+        try
+        {
+            TextPointer? tp = rtb.GetPositionFromPoint(ptInRtb);
+            if (tp is null) return false;
+
+            Rect fwd = tp.GetCharacterRect(LogicalDirection.Forward);
+            for (int step = 1; step <= 4; step++)
+            {
+                TextPointer? next = tp.GetPositionAtOffset(step, LogicalDirection.Forward);
+                if (next is null) break;
+                Rect nextRect = next.GetCharacterRect(LogicalDirection.Forward);
+                if (Math.Abs(nextRect.Top - fwd.Top) < 5.0 && nextRect.Left > fwd.Left + 0.5)
+                {
+                    if (ptInRtb.Y >= fwd.Top - 1.5 && ptInRtb.Y <= fwd.Bottom + 1.5 &&
+                        ptInRtb.X >= fwd.Left - 1.5 && ptInRtb.X <= nextRect.Left + 1.5)
+                    {
+                        return true;
+                    }
+                    break;
+                }
+            }
+
+            Rect bwd = tp.GetCharacterRect(LogicalDirection.Backward);
+            for (int step = -1; step >= -4; step--)
+            {
+                TextPointer? prev = tp.GetPositionAtOffset(step, LogicalDirection.Backward);
+                if (prev is null) break;
+                Rect prevRect = prev.GetCharacterRect(LogicalDirection.Backward);
+                if (Math.Abs(prevRect.Top - bwd.Top) < 5.0 && prevRect.Left < bwd.Left - 0.5)
+                {
+                    if (ptInRtb.Y >= bwd.Top - 1.5 && ptInRtb.Y <= bwd.Bottom + 1.5 &&
+                        ptInRtb.X >= prevRect.Left - 1.5 && ptInRtb.X <= bwd.Left + 1.5)
+                    {
+                        return true;
+                    }
+                    break;
+                }
+            }
+        }
+        catch
+        {
+            // Ignorar posiciones fuera de rango durante re-layout rápido
+        }
+
+        return false;
     }
 }
