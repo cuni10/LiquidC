@@ -18,35 +18,22 @@ struct LiquidGlassTopBar: View {
             ZStack {
                 HStack {
                     Button(action: onOpenSettings) {
-                        SolarIcon(kind: .settings, size: 18, color: .neonLime.opacity(0.88), lineWidth: 1.8)
-                            .frame(width: 40, height: 40)
+                        SolarIcon(kind: .settings, size: 20, color: .onSurfaceVariant, lineWidth: 1.85)
+                            .frame(width: 46, height: 46)
+                            .background(Color.white.opacity(0.001), in: Circle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(Color.neonLime.opacity(0.11)).interactive(), in: .circle)
-                    .overlay(
-                        Circle().strokeBorder(Color.neonLime.opacity(0.26), lineWidth: 0.9)
-                    )
-                    .shadow(color: .black.opacity(0.34), radius: 10, y: 4)
+                    .glassEffect(.regular.interactive(), in: .circle)
 
                     Spacer()
 
                     Button(action: onOpenNewActivity) {
-                        SolarIcon(kind: .addCircle, size: 20, color: .neonLime, lineWidth: 1.95)
-                            .frame(width: 40, height: 40)
+                        SolarIcon(kind: .addCircle, size: 22, color: .neonLime, lineWidth: 1.95)
+                            .frame(width: 46, height: 46)
+                            .background(Color.white.opacity(0.001), in: Circle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(Color.neonLime.opacity(0.24)).interactive(), in: .circle)
-                    .overlay(
-                        Circle().strokeBorder(
-                            LinearGradient(
-                                colors: [Color.neonLime.opacity(0.55), Color.neonLime.opacity(0.20)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
-                    )
-                    .shadow(color: .black.opacity(0.38), radius: 10, y: 4)
+                    .glassEffect(.regular.tint(Color.neonLime.opacity(0.22)).interactive(), in: .circle)
                 }
 
                 // Cápsula Hoy / Ayer centrada exactamente en el medio de la barra superior
@@ -57,17 +44,18 @@ struct LiquidGlassTopBar: View {
                         }
                     } label: {
                         HStack(spacing: 6) {
-                            SolarIcon(kind: .calendar, size: 14, color: isTodaySelected ? .neonLime : .onSurfaceVariant)
+                            SolarIcon(kind: .calendar, size: 15, color: isTodaySelected ? .neonLime : .onSurfaceVariant)
                             Text("Hoy")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(isTodaySelected ? Color.neonLime : Color.onSurfaceVariant)
                         }
-                        .padding(.horizontal, 14)
-                        .frame(height: 32)
+                        .padding(.horizontal, 16)
+                        .frame(height: 38)
                         .background(
-                            isTodaySelected ? Color.neonLime.opacity(0.18) : Color.clear,
+                            isTodaySelected ? Color.surfaceContainerHigh : Color.white.opacity(0.001),
                             in: Capsule()
                         )
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
 
@@ -77,30 +65,20 @@ struct LiquidGlassTopBar: View {
                         }
                     } label: {
                         Text("Ayer")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(isYesterdaySelected ? Color.neonLime : Color.onSurfaceVariant)
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
+                            .padding(.horizontal, 16)
+                            .frame(height: 38)
                             .background(
-                                isYesterdaySelected ? Color.neonLime.opacity(0.18) : Color.clear,
+                                isYesterdaySelected ? Color.surfaceContainerHigh : Color.white.opacity(0.001),
                                 in: Capsule()
                             )
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(4)
-                .glassEffect(.regular.tint(Color.neonLime.opacity(0.11)).interactive(), in: .capsule)
-                .overlay(
-                    Capsule().strokeBorder(
-                        LinearGradient(
-                            colors: [Color.neonLime.opacity(0.32), Color.white.opacity(0.12), Color.neonLime.opacity(0.20)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.95
-                    )
-                )
-                .shadow(color: .black.opacity(0.34), radius: 10, y: 4)
+                .glassEffect(.regular.interactive(), in: .capsule)
             }
             .padding(.horizontal, 16)
             .padding(.top, 2)

@@ -330,7 +330,7 @@ struct DashboardView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 78)
+            .padding(.top, 70)
             .padding(.bottom, 96)
         }
         .onScrollGeometryChange(for: ScrollBarMetrics.self) { geo in
@@ -480,10 +480,10 @@ struct DashboardView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.neonLime.opacity(0.90))
+                        .foregroundStyle(Color.onSurfaceVariant)
                         .frame(width: 28, height: 28)
-                        .background(Color.neonLime.opacity(0.11), in: Circle())
-                        .overlay(Circle().stroke(Color.neonLime.opacity(0.26), lineWidth: 1))
+                        .background(Color.white.opacity(0.06), in: Circle())
+                        .overlay(Circle().stroke(Color.outlineVariantStroke, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }

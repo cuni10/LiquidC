@@ -33,9 +33,10 @@ struct LiquidGlassBottomBar: View {
                     )
                     .frame(width: buttonSize, height: buttonSize)
                     .background(
-                        isAllSelected ? Color.neonLime.opacity(0.20) : Color.clear,
+                        isAllSelected ? Color.neonLime.opacity(0.20) : Color.white.opacity(0.001),
                         in: Circle()
                     )
+                    .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Todas")
@@ -57,16 +58,17 @@ struct LiquidGlassBottomBar: View {
                         )
                         .frame(width: buttonSize, height: buttonSize)
                         .background(
-                            isSelected ? Color.neonLime.opacity(0.20) : Color.clear,
+                            isSelected ? Color.neonLime.opacity(0.20) : Color.white.opacity(0.001),
                             in: Circle()
                         )
+                        .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(category.name)
                 }
 
                 Capsule()
-                    .fill(Color.neonLime.opacity(0.28))
+                    .fill(Color.white.opacity(0.22))
                     .frame(width: 1.5, height: isCompact ? 16 : 22)
 
                 Button {
@@ -83,9 +85,10 @@ struct LiquidGlassBottomBar: View {
                     )
                     .frame(width: buttonSize, height: buttonSize)
                     .background(
-                        isShowingStats ? Color.neonLime.opacity(0.20) : Color.clear,
+                        isShowingStats ? Color.neonLime.opacity(0.20) : Color.white.opacity(0.001),
                         in: Circle()
                     )
+                    .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Estadísticas")

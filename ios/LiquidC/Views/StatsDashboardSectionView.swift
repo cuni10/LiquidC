@@ -39,31 +39,33 @@ struct StatsDashboardSectionView: View {
                     }
                 }
 
-                HStack(spacing: 6) {
-                    ForEach(StatsPeriod.allCases, id: \.self) { option in
-                        let isSelected = period == option
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.snappy(duration: 0.2)) {
-                                period = option
+                GlassEffectContainer(spacing: 6) {
+                    HStack(spacing: 6) {
+                        ForEach(StatsPeriod.allCases, id: \.self) { option in
+                            let isSelected = period == option
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    period = option
+                                }
+                            } label: {
+                                Text(option.rawValue)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(isSelected ? Color.neonLime : Color.onSurfaceVariant)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 34)
+                                    .background(
+                                        isSelected ? Color.surfaceContainerHigh : Color.white.opacity(0.001),
+                                        in: Capsule()
+                                    )
+                                    .contentShape(Capsule())
                             }
-                        } label: {
-                            Text(option.rawValue)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(isSelected ? Color.liquidBlack : Color.onSurfaceVariant)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .background(
-                                    isSelected ? Color.neonLime : Color.clear,
-                                    in: Capsule()
-                                )
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(4)
+                    .glassEffect(.regular.interactive(), in: .capsule)
                 }
-                .padding(4)
-                .background(Color.white.opacity(0.05), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
 
                 HStack(spacing: 10) {
                     Button {
