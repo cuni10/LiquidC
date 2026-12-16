@@ -91,8 +91,10 @@ public static class MinimalMarkdownRenderer
             FontSize = 13,
             LineHeight = 20,
             Foreground = TextPrimaryBrush,
+            SelectionHighlightColor = new SolidColorBrush(Color.FromArgb(115, 184, 245, 0)),
             TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true,
+            UseSystemFocusVisuals = false,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = containerPadding ?? new Thickness(0)
@@ -718,7 +720,7 @@ public sealed class MarkdownSelectionSurface : Grid
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
         MinHeight = minHeight;
-        IsTabStop = true;
+        IsTabStop = false;
         UseSystemFocusVisuals = false;
 
         _arrowOverlay = new ArrowHitPanel
@@ -740,7 +742,7 @@ public sealed class MarkdownSelectionSurface : Grid
         _arrowOverlay.PointerCaptureLost += OnOverlayPointerEnded;
         _arrowOverlay.PointerExited += OnOverlayPointerExited;
         _arrowOverlay.RightTapped += OnOverlayRightTapped;
-        KeyDown += OnSurfaceKeyDown;
+        AddHandler(KeyDownEvent, new KeyEventHandler(OnSurfaceKeyDown), handledEventsToo: true);
     }
 
     private void OnSurfacePointerMovedMonitor(object sender, PointerRoutedEventArgs e)
@@ -811,7 +813,7 @@ public sealed class MarkdownSelectionSurface : Grid
             _pressPointInSurface = e.GetCurrentPoint(this).Position;
             Point ptInRtb = e.GetCurrentPoint(_rtb).Position;
 
-            Focus(FocusState.Pointer);
+            _rtb.Focus(FocusState.Programmatic);
             _arrowOverlay.CapturePointer(e.Pointer);
 
             _pressedLinkUri = TryResolveHyperlinkUri(_rtb, ptInRtb);
@@ -850,6 +852,7 @@ public sealed class MarkdownSelectionSurface : Grid
                  Math.Abs(ptSurface.Y - _pressPointInSurface.Y) >= 3.0))
             {
                 _hasDragged = true;
+                _arrowOverlay.SetCursorKind(CursorKind.IBeam);
             }
 
             AutoScrollIfNeeded(e);
@@ -989,6 +992,7 @@ public sealed class MarkdownSelectionSurface : Grid
         {
             try
             {
+                _rtb.Focus(FocusState.Programmatic);
                 SelectOrdered(_rtb, _rtb.ContentStart, _rtb.ContentEnd);
             }
             catch
@@ -1014,6 +1018,7 @@ public sealed class MarkdownSelectionSurface : Grid
         {
             try
             {
+                _rtb.Focus(FocusState.Programmatic);
                 SelectOrdered(_rtb, _rtb.ContentStart, _rtb.ContentEnd);
                 e.Handled = true;
             }
@@ -1071,7 +1076,7 @@ public sealed class MarkdownSelectionSurface : Grid
         {
             rtb.Select(first, second);
         }
-        catch (ArgumentException)
+        catch
         {
             try
             {

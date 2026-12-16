@@ -1156,7 +1156,7 @@ public sealed partial class MainWindow : Window
             RefreshInspectorMarkdown(resetScroll: true);
             if (openingFromClosed)
             {
-                AnimateInspectorEntranceFromLeft();
+                AnimateInspectorEntranceFromRight();
             }
         }
         else if (e.PropertyName == nameof(DashboardViewModel.InspectedActivityMarkdown))
@@ -1197,7 +1197,7 @@ public sealed partial class MainWindow : Window
         UpdateInspectorScrollBlurVisibility();
     }
 
-    private void AnimateInspectorEntranceFromLeft()
+    private void AnimateInspectorEntranceFromRight()
     {
         try
         {
@@ -1212,13 +1212,13 @@ public sealed partial class MainWindow : Window
             var easeOutCubic = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 0.61f), new Vector2(0.36f, 1.0f));
 
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(320);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(220);
             opacityAnim.InsertKeyFrame(0.0f, 0.0f);
             opacityAnim.InsertKeyFrame(1.0f, 1.0f, easeOutCubic);
 
             var translationAnim = compositor.CreateVector3KeyFrameAnimation();
-            translationAnim.Duration = TimeSpan.FromMilliseconds(400);
-            translationAnim.InsertKeyFrame(0.0f, new Vector3(-56.0f, 0.0f, 0.0f));
+            translationAnim.Duration = TimeSpan.FromMilliseconds(360);
+            translationAnim.InsertKeyFrame(0.0f, new Vector3(380.0f, 0.0f, 0.0f));
             translationAnim.InsertKeyFrame(1.0f, Vector3.Zero, easeOutCubic);
 
             visual.StartAnimation("Opacity", opacityAnim);
@@ -1243,18 +1243,18 @@ public sealed partial class MainWindow : Window
             Visual visual = ElementCompositionPreview.GetElementVisual(InspectorRootGrid);
             Compositor compositor = visual.Compositor;
 
-            var exitEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.40f, 0.0f), new Vector2(0.20f, 1.0f));
+            var exitEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.40f, 0.0f), new Vector2(0.68f, 0.53f));
             CompositionScopedBatch batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
 
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(240);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(220);
             opacityAnim.InsertKeyFrame(0.0f, 1.0f);
             opacityAnim.InsertKeyFrame(1.0f, 0.0f, exitEase);
 
             var translationAnim = compositor.CreateVector3KeyFrameAnimation();
             translationAnim.Duration = TimeSpan.FromMilliseconds(260);
             translationAnim.InsertKeyFrame(0.0f, Vector3.Zero);
-            translationAnim.InsertKeyFrame(1.0f, new Vector3(-48.0f, 0.0f, 0.0f), exitEase);
+            translationAnim.InsertKeyFrame(1.0f, new Vector3(380.0f, 0.0f, 0.0f), exitEase);
 
             visual.StartAnimation("Opacity", opacityAnim);
             visual.StartAnimation("Translation", translationAnim);
@@ -1340,7 +1340,7 @@ public sealed partial class MainWindow : Window
                 if (wasClosing)
                 {
                     _wasInspectorOpen = true;
-                    AnimateInspectorEntranceFromLeft();
+                    AnimateInspectorEntranceFromRight();
                 }
             }
         }
