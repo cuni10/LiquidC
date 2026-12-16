@@ -39,6 +39,7 @@ struct LiquidGlassTopBar: View {
                 // Cápsula Hoy / Ayer centrada exactamente en el medio de la barra superior
                 HStack(spacing: 4) {
                     Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         withAnimation(.snappy(duration: 0.18)) {
                             store.selectedDate = LogicalDateService.logicalToday(rolloverHour: store.config.dayRolloverHour)
                         }
@@ -60,6 +61,7 @@ struct LiquidGlassTopBar: View {
                     .buttonStyle(.plain)
 
                     Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         withAnimation(.snappy(duration: 0.18)) {
                             store.selectedDate = LogicalDateService.logicalYesterday(rolloverHour: store.config.dayRolloverHour)
                         }

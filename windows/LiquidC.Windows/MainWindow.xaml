@@ -270,8 +270,8 @@
                         <Grid x:Name="LeftRailGlassHost"
                               IsHitTestVisible="False" />
                         <Border CornerRadius="26"
-                                Background="{StaticResource LiquidGlassRailSwitcherFillGradientBrush}"
-                                BorderBrush="{StaticResource LiquidGlassRailSwitcherBorderBrush}"
+                                Background="{StaticResource LiquidGlassNeutralFillGradientBrush}"
+                                BorderBrush="{StaticResource LiquidGlassCapsuleSpecularRimBrush}"
                                 BorderThickness="1"
                                 IsHitTestVisible="False" />
                         <StackPanel Spacing="6" Margin="5">

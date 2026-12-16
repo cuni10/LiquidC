@@ -94,19 +94,19 @@ struct LiquidGlassBottomBar: View {
             }
             .padding(.horizontal, capsuleHorizontalPadding)
             .padding(.vertical, capsuleVerticalPadding)
-            .background(Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0).opacity(0.76), in: Capsule())
-            .glassEffect(.regular.tint(Color.black.opacity(0.62)).interactive(), in: .capsule)
+            .background(Color.surfaceContainerHigh.opacity(0.58), in: Capsule())
+            .glassEffect(.regular.tint(Color.white.opacity(0.08)).interactive(), in: .capsule)
             .overlay(
                 Capsule().strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.20), Color.white.opacity(0.08), Color.neonLime.opacity(0.18)],
+                        colors: [Color.white.opacity(0.24), Color.white.opacity(0.09), Color.neonLime.opacity(0.18)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
                     lineWidth: 1
                 )
             )
-            .shadow(color: .black.opacity(0.55), radius: 18, y: 7)
+            .shadow(color: .black.opacity(0.40), radius: 14, y: 5)
             .opacity(isCompact ? 0.96 : 1.0)
             .padding(.horizontal, 16)
             .padding(.top, 4)
