@@ -613,15 +613,17 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   SizeChanged="OnInspectorScrollMetricsChanged">
                         <StackPanel x:Name="InspectorBodyContent"
-                                    Padding="0,0,0,12"
-                                    Spacing="12"
+                                    Padding="0"
+                                    Spacing="0"
                                     SizeChanged="OnInspectorScrollMetricsChanged">
                             <ContentControl x:Name="InspectorMarkdownHost"
                                             HorizontalAlignment="Stretch"
                                             HorizontalContentAlignment="Stretch" />
 
-                            <ItemsControl ItemsSource="{x:Bind ViewModel.InspectedActivityAttachments, Mode=OneWay}"
-                                          Margin="20,0,20,0">
+                            <ItemsControl x:Name="InspectorAttachmentsList"
+                                          ItemsSource="{x:Bind ViewModel.InspectedActivityAttachments, Mode=OneWay}"
+                                          Margin="20,12,20,12"
+                                          Visibility="Collapsed">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:AttachmentItem">
                                         <HyperlinkButton Content="{x:Bind Name}"

@@ -63,6 +63,7 @@ public sealed partial class MainWindow : Window
 
     private readonly Dictionary<string, FrameworkElement> _categoryCardPool = [];
     private int _currentCategoryColumns = -1;
+    private bool _wasInspectorOpen;
 
     public DashboardViewModel ViewModel { get; }
 
@@ -193,6 +194,7 @@ public sealed partial class MainWindow : Window
         LiquidGlassSurface.AttachCircleNeonGlass(TopPlusGlassHost);
         LiquidGlassSurface.AttachLeftRailGlass(LeftRailGlassHost, cornerRadius: 26.0f);
         LiquidGlassSurface.AttachInspectorGlass(InspectorGlassHost, cornerRadius: 22.0f);
+        ElementCompositionPreview.SetIsTranslationEnabled(InspectorRootGrid, true);
         LiquidGlassSurface.AttachRoundedClip(InspectorScrollClipHost, cornerRadius: 22.0f);
         LiquidGlassSurface.AttachCircleNeonGlass(InspectorEditGlassHost, diagName: "InspectorEditCircle", coreBlur: 6.0f, coreLift: 0.025f);
         LiquidGlassSurface.AttachCircleNeonGlass(InspectorCloseGlassHost, diagName: "InspectorCloseCircle", coreBlur: 6.0f, coreLift: 0.025f);
@@ -1238,10 +1240,20 @@ public sealed partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(DashboardViewModel.InspectedActivity)
-            or nameof(DashboardViewModel.InspectedActivityMarkdown))
+        if (e.PropertyName == nameof(DashboardViewModel.InspectedActivity))
         {
-            RefreshInspectorMarkdown(resetScroll: e.PropertyName == nameof(DashboardViewModel.InspectedActivity));
+            bool isOpen = ViewModel.InspectedActivity is not null;
+            bool openingFromClosed = isOpen && !_wasInspectorOpen;
+            _wasInspectorOpen = isOpen;
+            RefreshInspectorMarkdown(resetScroll: true);
+            if (openingFromClosed)
+            {
+                AnimateInspectorEntranceFromLeft();
+            }
+        }
+        else if (e.PropertyName == nameof(DashboardViewModel.InspectedActivityMarkdown))
+        {
+            RefreshInspectorMarkdown(resetScroll: false);
         }
         else if (e.PropertyName == nameof(DashboardViewModel.LoginErrorText))
         {
@@ -1253,12 +1265,18 @@ public sealed partial class MainWindow : Window
 
     private void RefreshInspectorMarkdown(bool resetScroll)
     {
+        bool hasAttachments = ViewModel.InspectedActivityAttachments.Count > 0;
+        InspectorAttachmentsList.Visibility = hasAttachments ? Visibility.Visible : Visibility.Collapsed;
+        InspectorBodyContent.Padding = hasAttachments ? new Thickness(0, 0, 0, 12) : new Thickness(0);
+        InspectorBodyContent.Spacing = hasAttachments ? 12 : 0;
+
         double savedOffset = InspectorScrollViewer.VerticalOffset;
+        double minHeight = Math.Max(420, InspectorScrollViewer.ViewportHeight - (hasAttachments ? 72 : 0));
         InspectorMarkdownHost.Content = MinimalMarkdownRenderer.Build(
             ViewModel.InspectedActivity?.MarkdownContent,
             lineIdx => _ = ToggleInspectedMarkdownTaskAsync(lineIdx),
             containerPadding: new Thickness(20, 78, 20, 20),
-            minHeight: Math.Max(420, InspectorScrollViewer.ViewportHeight - 16));
+            minHeight: minHeight);
         InspectorRootGrid.UpdateLayout();
         if (resetScroll)
         {
@@ -1269,6 +1287,36 @@ public sealed partial class MainWindow : Window
             InspectorScrollViewer.ChangeView(0, savedOffset, 1, disableAnimation: true);
         }
         UpdateInspectorScrollBlurVisibility();
+    }
+
+    private void AnimateInspectorEntranceFromLeft()
+    {
+        try
+        {
+            ElementCompositionPreview.SetIsTranslationEnabled(InspectorRootGrid, true);
+            Visual visual = ElementCompositionPreview.GetElementVisual(InspectorRootGrid);
+            Compositor compositor = visual.Compositor;
+
+            var slideEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1.0f), new Vector2(0.30f, 1.0f));
+            var fadeEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.20f, 0.0f), new Vector2(0.20f, 1.0f));
+
+            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(300);
+            opacityAnim.InsertKeyFrame(0.0f, 0.0f);
+            opacityAnim.InsertKeyFrame(0.38f, 1.0f, fadeEase);
+            opacityAnim.InsertKeyFrame(1.0f, 1.0f);
+
+            var translationAnim = compositor.CreateVector3KeyFrameAnimation();
+            translationAnim.Duration = TimeSpan.FromMilliseconds(320);
+            translationAnim.InsertKeyFrame(0.0f, new Vector3(-340.0f, 0.0f, 0.0f));
+            translationAnim.InsertKeyFrame(1.0f, Vector3.Zero, slideEase);
+
+            visual.StartAnimation("Opacity", opacityAnim);
+            visual.StartAnimation("Translation", translationAnim);
+        }
+        catch
+        {
+        }
     }
 
     private async Task ToggleInspectedMarkdownTaskAsync(int lineIndex)
@@ -1286,7 +1334,8 @@ public sealed partial class MainWindow : Window
     {
         if (InspectorMarkdownHost.Content is FrameworkElement mdRoot && InspectorScrollViewer.ViewportHeight > 120)
         {
-            double targetMin = Math.Max(220, InspectorScrollViewer.ViewportHeight - (ViewModel.InspectedActivityAttachments.Count > 0 ? 72 : 16));
+            bool hasAttachments = ViewModel.InspectedActivityAttachments.Count > 0;
+            double targetMin = Math.Max(220, InspectorScrollViewer.ViewportHeight - (hasAttachments ? 72 : 0));
             if (Math.Abs(mdRoot.MinHeight - targetMin) > 2)
             {
                 mdRoot.MinHeight = targetMin;
@@ -1308,8 +1357,12 @@ public sealed partial class MainWindow : Window
     {
         if (sender is Button { Tag: ActivityItem activity })
         {
+            bool wasAlreadySame = ReferenceEquals(ViewModel.InspectedActivity, activity);
             ViewModel.OpenReadOnlyInspector(activity);
-            RefreshInspectorMarkdown(resetScroll: true);
+            if (wasAlreadySame)
+            {
+                RefreshInspectorMarkdown(resetScroll: true);
+            }
         }
     }
 

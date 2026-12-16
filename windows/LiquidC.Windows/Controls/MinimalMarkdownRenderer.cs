@@ -110,13 +110,45 @@ public static class MinimalMarkdownRenderer
                 Foreground = TextMutedBrush
             });
             rtb.Blocks.Add(emptyParagraph);
-            return new MarkdownSelectionSurface(rtb, checkButtons, minHeight);
+            return new MarkdownSelectionSurface(rtb, checkButtons, CollectLinkRuns(rtb.Blocks), minHeight);
         }
 
         // Parseamos sin recortar líneas iniciales para que los índices de línea de Markdig coincidan con Split('\n').
         MarkdownDocument doc = Markdown.Parse(normalized, Pipeline);
         RenderContainerBlocks(doc, rtb, listDepth: 0, quoteDepth: 0, listMarker: null, isTaskItem: false, isTaskChecked: false, onToggleTaskLine, checkButtons);
-        return new MarkdownSelectionSurface(rtb, checkButtons, minHeight);
+        return new MarkdownSelectionSurface(rtb, checkButtons, CollectLinkRuns(rtb.Blocks), minHeight);
+    }
+
+    private static Dictionary<Run, Uri> CollectLinkRuns(BlockCollection blocks)
+    {
+        var map = new Dictionary<Run, Uri>();
+        foreach (Microsoft.UI.Xaml.Documents.Block block in blocks)
+        {
+            if (block is Paragraph p)
+            {
+                CollectLinksInInlines(p.Inlines, currentUri: null, map);
+            }
+        }
+        return map;
+    }
+
+    private static void CollectLinksInInlines(InlineCollection inlines, Uri? currentUri, Dictionary<Run, Uri> map)
+    {
+        foreach (XamlInline inline in inlines)
+        {
+            if (inline is Hyperlink link && link.NavigateUri is Uri uri)
+            {
+                CollectLinksInInlines(link.Inlines, uri, map);
+            }
+            else if (inline is Span span)
+            {
+                CollectLinksInInlines(span.Inlines, currentUri, map);
+            }
+            else if (inline is Run run && currentUri is not null)
+            {
+                map[run] = currentUri;
+            }
+        }
     }
 
     private static void RenderContainerBlocks(
@@ -624,30 +656,63 @@ public static class MinimalMarkdownRenderer
 }
 
 /// <summary>
-/// Contenedor completo para Markdown que permite iniciar la selección de texto desde cualquier punto vacío
-/// del panel manteniendo el cursor de flecha sobre espacios vacíos y el cursor I (IBeam) únicamente sobre texto.
+/// Contenedor completo para Markdown con selección continua estilo terminal desde cualquier punto del panel
+/// manteniendo el cursor de flecha en espacios vacíos y mostrando el cursor I (IBeam) únicamente sobre glifos de texto.
 /// </summary>
 public sealed class MarkdownSelectionSurface : Grid
 {
+    private enum CursorKind
+    {
+        Arrow,
+        IBeam,
+        Hand
+    }
+
     private sealed class ArrowHitPanel : Grid
     {
+        private readonly InputSystemCursor _arrowCursor = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+        private readonly InputSystemCursor _iBeamCursor = InputSystemCursor.Create(InputSystemCursorShape.IBeam);
+        private readonly InputSystemCursor _handCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
+        private CursorKind _currentCursor = CursorKind.Arrow;
+
         public ArrowHitPanel()
         {
             Background = new SolidColorBrush(Colors.Transparent);
-            ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Arrow);
+            ProtectedCursor = _arrowCursor;
+        }
+
+        public void SetCursorKind(CursorKind kind)
+        {
+            if (_currentCursor == kind) return;
+            _currentCursor = kind;
+            ProtectedCursor = kind switch
+            {
+                CursorKind.IBeam => _iBeamCursor,
+                CursorKind.Hand => _handCursor,
+                _ => _arrowCursor
+            };
         }
     }
 
     private readonly RichTextBlock _rtb;
     private readonly IReadOnlyList<Button> _checkButtons;
+    private readonly IReadOnlyDictionary<Run, Uri> _linkRuns;
     private readonly ArrowHitPanel _arrowOverlay;
     private TextPointer? _dragAnchor;
-    private bool _isDraggingFromEmpty;
+    private Point _pressPointInSurface;
+    private Uri? _pressedLinkUri;
+    private bool _isDragging;
+    private bool _hasDragged;
 
-    public MarkdownSelectionSurface(RichTextBlock rtb, IReadOnlyList<Button> checkButtons, double minHeight)
+    public MarkdownSelectionSurface(
+        RichTextBlock rtb,
+        IReadOnlyList<Button> checkButtons,
+        IReadOnlyDictionary<Run, Uri> linkRuns,
+        double minHeight)
     {
         _rtb = rtb;
         _checkButtons = checkButtons;
+        _linkRuns = linkRuns;
 
         Background = new SolidColorBrush(Colors.Transparent);
         HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -666,42 +731,38 @@ public sealed class MarkdownSelectionSurface : Grid
         Children.Add(_rtb);
         Children.Add(_arrowOverlay);
 
+        // Si el puntero entra/sale de un checkbox interactivo, restauramos la capa unificada al salir.
         AddHandler(PointerMovedEvent, new PointerEventHandler(OnSurfacePointerMovedMonitor), handledEventsToo: true);
         _arrowOverlay.PointerPressed += OnOverlayPointerPressed;
         _arrowOverlay.PointerMoved += OnOverlayPointerMoved;
         _arrowOverlay.PointerReleased += OnOverlayPointerEnded;
         _arrowOverlay.PointerCanceled += OnOverlayPointerEnded;
         _arrowOverlay.PointerCaptureLost += OnOverlayPointerEnded;
+        _arrowOverlay.PointerExited += OnOverlayPointerExited;
+        _arrowOverlay.RightTapped += OnOverlayRightTapped;
         KeyDown += OnSurfaceKeyDown;
     }
 
     private void OnSurfacePointerMovedMonitor(object sender, PointerRoutedEventArgs e)
     {
-        if (!IsLoaded || _isDraggingFromEmpty) return;
+        if (!IsLoaded || _isDragging) return;
 
         try
         {
-            // No interferir si ya hay un arrastre nativo activo dentro de RichTextBlock
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            bool overCheckbox = IsOverAnyCheckButton(e);
+            bool wasHiddenForCheckbox = !_arrowOverlay.IsHitTestVisible;
+            if (_arrowOverlay.IsHitTestVisible == overCheckbox)
             {
-                return;
+                _arrowOverlay.IsHitTestVisible = !overCheckbox;
             }
-
-            foreach (Button btn in _checkButtons)
+            if (overCheckbox)
             {
-                if (!btn.IsLoaded) continue;
-                Point pBtn = e.GetCurrentPoint(btn).Position;
-                if (pBtn.X >= -2 && pBtn.X <= btn.ActualWidth + 2 &&
-                    pBtn.Y >= -2 && pBtn.Y <= btn.ActualHeight + 2)
-                {
-                    _arrowOverlay.IsHitTestVisible = false;
-                    return;
-                }
+                _arrowOverlay.SetCursorKind(CursorKind.Arrow);
             }
-
-            Point pRtb = e.GetCurrentPoint(_rtb).Position;
-            bool overText = IsPointDirectlyOverTextGlyph(_rtb, pRtb);
-            _arrowOverlay.IsHitTestVisible = !overText;
+            else if (wasHiddenForCheckbox)
+            {
+                UpdateHoverCursor(e);
+            }
         }
         catch
         {
@@ -709,18 +770,52 @@ public sealed class MarkdownSelectionSurface : Grid
         }
     }
 
+    private bool IsOverAnyCheckButton(PointerRoutedEventArgs e)
+    {
+        foreach (Button btn in _checkButtons)
+        {
+            if (!btn.IsLoaded) continue;
+            Point pBtn = e.GetCurrentPoint(btn).Position;
+            if (pBtn.X >= 0 && pBtn.X <= btn.ActualWidth &&
+                pBtn.Y >= 0 && pBtn.Y <= btn.ActualHeight)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void OnOverlayPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDragging)
+        {
+            _arrowOverlay.SetCursorKind(CursorKind.Arrow);
+        }
+    }
+
     private void OnOverlayPointerPressed(object sender, PointerRoutedEventArgs e)
     {
         try
         {
+            if (IsOverAnyCheckButton(e))
+            {
+                _arrowOverlay.IsHitTestVisible = false;
+                return;
+            }
+
             var props = e.GetCurrentPoint(_arrowOverlay).Properties;
             if (!props.IsLeftButtonPressed) return;
 
-            _isDraggingFromEmpty = true;
+            _isDragging = true;
+            _hasDragged = false;
+            _pressPointInSurface = e.GetCurrentPoint(this).Position;
+            Point ptInRtb = e.GetCurrentPoint(_rtb).Position;
+
             Focus(FocusState.Pointer);
             _arrowOverlay.CapturePointer(e.Pointer);
 
-            _dragAnchor = ResolveNearestTextPointer(_rtb, e.GetCurrentPoint(_rtb).Position);
+            _pressedLinkUri = TryResolveHyperlinkUri(_rtb, ptInRtb);
+            _dragAnchor = ResolveNearestTextPointer(_rtb, ptInRtb);
             if (_dragAnchor is not null)
             {
                 _rtb.Select(_dragAnchor, _dragAnchor);
@@ -729,7 +824,9 @@ public sealed class MarkdownSelectionSurface : Grid
         }
         catch
         {
-            _isDraggingFromEmpty = false;
+            _isDragging = false;
+            _hasDragged = false;
+            _pressedLinkUri = null;
             _dragAnchor = null;
             try { _arrowOverlay.ReleasePointerCaptures(); } catch { }
         }
@@ -737,41 +834,252 @@ public sealed class MarkdownSelectionSurface : Grid
 
     private void OnOverlayPointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (!_isDraggingFromEmpty || _dragAnchor is null) return;
+        if (!_isDragging)
+        {
+            UpdateHoverCursor(e);
+            return;
+        }
+
+        if (_dragAnchor is null) return;
 
         try
         {
+            Point ptSurface = e.GetCurrentPoint(this).Position;
+            if (!_hasDragged &&
+                (Math.Abs(ptSurface.X - _pressPointInSurface.X) >= 3.0 ||
+                 Math.Abs(ptSurface.Y - _pressPointInSurface.Y) >= 3.0))
+            {
+                _hasDragged = true;
+            }
+
+            AutoScrollIfNeeded(e);
+
             TextPointer? current = ResolveNearestTextPointer(_rtb, e.GetCurrentPoint(_rtb).Position);
             if (current is not null)
             {
-                _rtb.Select(_dragAnchor, current);
+                SelectOrdered(_rtb, _dragAnchor, current);
             }
             e.Handled = true;
         }
         catch
         {
-            // Ignorar posiciones inválidas durante el arrastre rápido
+            // Ignorar posiciones transitorias durante re-layout o arrastre rápido
         }
     }
 
     private void OnOverlayPointerEnded(object sender, PointerRoutedEventArgs e)
     {
-        if (!_isDraggingFromEmpty) return;
-        _isDraggingFromEmpty = false;
+        if (!_isDragging) return;
+
+        bool wasClickOnly = !_hasDragged;
+        Uri? pendingLink = _pressedLinkUri;
+
+        _isDragging = false;
+        _hasDragged = false;
+        _pressedLinkUri = null;
         _dragAnchor = null;
         try { _arrowOverlay.ReleasePointerCaptures(); } catch { }
+
+        if (wasClickOnly && pendingLink is not null)
+        {
+            _ = Launcher.LaunchUriAsync(pendingLink);
+        }
+
+        UpdateHoverCursor(e);
+    }
+
+    private void UpdateHoverCursor(PointerRoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+
+        try
+        {
+            if (IsOverAnyCheckButton(e))
+            {
+                _arrowOverlay.SetCursorKind(CursorKind.Arrow);
+                return;
+            }
+
+            Point pRtb = e.GetCurrentPoint(_rtb).Position;
+            if (!IsPointDirectlyOverTextGlyph(_rtb, pRtb))
+            {
+                _arrowOverlay.SetCursorKind(CursorKind.Arrow);
+                return;
+            }
+
+            _arrowOverlay.SetCursorKind(TryResolveHyperlinkUri(_rtb, pRtb) is not null
+                ? CursorKind.Hand
+                : CursorKind.IBeam);
+        }
+        catch
+        {
+            _arrowOverlay.SetCursorKind(CursorKind.Arrow);
+        }
+    }
+
+    private Uri? TryResolveHyperlinkUri(RichTextBlock rtb, Point ptInRtb)
+    {
+        if (_linkRuns.Count == 0 || !IsPointDirectlyOverTextGlyph(rtb, ptInRtb))
+        {
+            return null;
+        }
+
+        try
+        {
+            TextPointer? tp = rtb.GetPositionFromPoint(ptInRtb);
+            if (tp?.Parent is Run run && _linkRuns.TryGetValue(run, out Uri? uri))
+            {
+                return uri;
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
+    private void AutoScrollIfNeeded(PointerRoutedEventArgs e)
+    {
+        ScrollViewer? sv = FindParentScrollViewer();
+        if (sv is null || sv.ScrollableHeight <= 1.0) return;
+
+        Point pSv = e.GetCurrentPoint(sv).Position;
+        const double topZone = 68.0;
+        const double bottomZonePadding = 16.0;
+
+        if (pSv.Y < topZone && sv.VerticalOffset > 0)
+        {
+            double delta = Math.Clamp((topZone - pSv.Y) * 0.35, 4.0, 26.0);
+            sv.ChangeView(null, Math.Max(0.0, sv.VerticalOffset - delta), null, disableAnimation: true);
+        }
+        else if (pSv.Y > sv.ViewportHeight - bottomZonePadding && sv.VerticalOffset < sv.ScrollableHeight)
+        {
+            double delta = Math.Clamp((pSv.Y - (sv.ViewportHeight - bottomZonePadding)) * 0.35, 4.0, 26.0);
+            sv.ChangeView(null, Math.Min(sv.ScrollableHeight, sv.VerticalOffset + delta), null, disableAnimation: true);
+        }
+    }
+
+    private ScrollViewer? FindParentScrollViewer()
+    {
+        DependencyObject? cur = VisualTreeHelper.GetParent(this);
+        while (cur is not null)
+        {
+            if (cur is ScrollViewer sv)
+            {
+                return sv;
+            }
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+        return null;
+    }
+
+    private void OnOverlayRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var flyout = new MenuFlyout();
+        if (!string.IsNullOrEmpty(_rtb.SelectedText))
+        {
+            var copyItem = new MenuFlyoutItem { Text = "Copiar" };
+            copyItem.Click += (_, _) => CopySelectionToClipboard();
+            flyout.Items.Add(copyItem);
+        }
+
+        var selectAllItem = new MenuFlyoutItem { Text = "Seleccionar todo" };
+        selectAllItem.Click += (_, _) =>
+        {
+            try
+            {
+                SelectOrdered(_rtb, _rtb.ContentStart, _rtb.ContentEnd);
+            }
+            catch
+            {
+            }
+        };
+        flyout.Items.Add(selectAllItem);
+        flyout.ShowAt(_arrowOverlay, e.GetPosition(_arrowOverlay));
+        e.Handled = true;
     }
 
     private void OnSurfaceKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key == VirtualKey.C &&
-            InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down) &&
-            !string.IsNullOrEmpty(_rtb.SelectedText))
+        bool ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
+        if (!ctrl) return;
+
+        if (e.Key == VirtualKey.C && !string.IsNullOrEmpty(_rtb.SelectedText))
         {
-            var pkg = new DataPackage();
-            pkg.SetText(_rtb.SelectedText);
-            Clipboard.SetContent(pkg);
+            CopySelectionToClipboard();
             e.Handled = true;
+        }
+        else if (e.Key == VirtualKey.A)
+        {
+            try
+            {
+                SelectOrdered(_rtb, _rtb.ContentStart, _rtb.ContentEnd);
+                e.Handled = true;
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private void CopySelectionToClipboard()
+    {
+        if (string.IsNullOrEmpty(_rtb.SelectedText)) return;
+        var pkg = new DataPackage();
+        pkg.SetText(_rtb.SelectedText);
+        Clipboard.SetContent(pkg);
+    }
+
+    private static void SelectOrdered(RichTextBlock rtb, TextPointer anchor, TextPointer current)
+    {
+        TextPointer first = anchor;
+        TextPointer second = current;
+
+        try
+        {
+            Rect rA = anchor.GetCharacterRect(LogicalDirection.Forward);
+            Rect rB = current.GetCharacterRect(LogicalDirection.Forward);
+
+            if (Math.Abs(rA.Top - rB.Top) > 2.5)
+            {
+                if (rA.Top > rB.Top)
+                {
+                    first = current;
+                    second = anchor;
+                }
+            }
+            else if (Math.Abs(rA.Left - rB.Left) > 0.5)
+            {
+                if (rA.Left > rB.Left)
+                {
+                    first = current;
+                    second = anchor;
+                }
+            }
+            else if (anchor.Offset > current.Offset)
+            {
+                first = current;
+                second = anchor;
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            rtb.Select(first, second);
+        }
+        catch (ArgumentException)
+        {
+            try
+            {
+                rtb.Select(second, first);
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -808,13 +1116,13 @@ public sealed class MarkdownSelectionSurface : Grid
     {
         try
         {
-            if (rtb.Blocks.Count == 0) return null;
+            if (rtb.Blocks.Count == 0) return atStart ? rtb.ContentStart : rtb.ContentEnd;
             Microsoft.UI.Xaml.Documents.Block targetBlock = atStart ? rtb.Blocks[0] : rtb.Blocks[rtb.Blocks.Count - 1];
             if (targetBlock is Paragraph p)
             {
                 return atStart ? p.ContentStart : p.ContentEnd;
             }
-            return null;
+            return atStart ? rtb.ContentStart : rtb.ContentEnd;
         }
         catch
         {
@@ -837,6 +1145,8 @@ public sealed class MarkdownSelectionSurface : Grid
             if (tp is null) return false;
 
             Rect fwd = tp.GetCharacterRect(LogicalDirection.Forward);
+            double fwdTop = fwd.Height > 4.0 ? fwd.Top + 1.0 : fwd.Top;
+            double fwdBottom = fwd.Height > 4.0 ? fwd.Bottom - 1.0 : fwd.Bottom;
             for (int step = 1; step <= 4; step++)
             {
                 TextPointer? next = tp.GetPositionAtOffset(step, LogicalDirection.Forward);
@@ -844,8 +1154,8 @@ public sealed class MarkdownSelectionSurface : Grid
                 Rect nextRect = next.GetCharacterRect(LogicalDirection.Forward);
                 if (Math.Abs(nextRect.Top - fwd.Top) < 5.0 && nextRect.Left > fwd.Left + 0.5)
                 {
-                    if (ptInRtb.Y >= fwd.Top - 1.5 && ptInRtb.Y <= fwd.Bottom + 1.5 &&
-                        ptInRtb.X >= fwd.Left - 1.5 && ptInRtb.X <= nextRect.Left + 1.5)
+                    if (ptInRtb.Y >= fwdTop && ptInRtb.Y <= fwdBottom &&
+                        ptInRtb.X >= fwd.Left - 0.5 && ptInRtb.X <= nextRect.Left + 0.5)
                     {
                         return true;
                     }
@@ -854,6 +1164,8 @@ public sealed class MarkdownSelectionSurface : Grid
             }
 
             Rect bwd = tp.GetCharacterRect(LogicalDirection.Backward);
+            double bwdTop = bwd.Height > 4.0 ? bwd.Top + 1.0 : bwd.Top;
+            double bwdBottom = bwd.Height > 4.0 ? bwd.Bottom - 1.0 : bwd.Bottom;
             for (int step = -1; step >= -4; step--)
             {
                 TextPointer? prev = tp.GetPositionAtOffset(step, LogicalDirection.Backward);
@@ -861,8 +1173,8 @@ public sealed class MarkdownSelectionSurface : Grid
                 Rect prevRect = prev.GetCharacterRect(LogicalDirection.Backward);
                 if (Math.Abs(prevRect.Top - bwd.Top) < 5.0 && prevRect.Left < bwd.Left - 0.5)
                 {
-                    if (ptInRtb.Y >= bwd.Top - 1.5 && ptInRtb.Y <= bwd.Bottom + 1.5 &&
-                        ptInRtb.X >= prevRect.Left - 1.5 && ptInRtb.X <= bwd.Left + 1.5)
+                    if (ptInRtb.Y >= bwdTop && ptInRtb.Y <= bwdBottom &&
+                        ptInRtb.X >= prevRect.Left - 0.5 && ptInRtb.X <= bwd.Left + 0.5)
                     {
                         return true;
                     }
