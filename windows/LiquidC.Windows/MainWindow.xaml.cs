@@ -64,6 +64,8 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, FrameworkElement> _categoryCardPool = [];
     private int _currentCategoryColumns = -1;
     private bool _wasInspectorOpen;
+    private int _inspectorAnimGeneration;
+    private bool _isClosingInspector;
 
     public DashboardViewModel ViewModel { get; }
 
@@ -837,93 +839,42 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnSelectTodayClick(object sender, RoutedEventArgs e)
-        => ViewModel.SelectToday();
-
-    private void OnSelectYesterdayClick(object sender, RoutedEventArgs e)
-        => ViewModel.SelectYesterday();
-
-    private double _lastWorkspaceScrollY;
-    private bool _isTopHeaderHidden;
-
-    private void OnWorkspaceScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
     {
-        if (ViewModel.IsStatsViewActive) return;
-
-        double y = WorkspaceScrollViewer.VerticalOffset;
-        double maxScroll = WorkspaceScrollViewer.ScrollableHeight;
-
-        if (y <= 20)
+        if (ViewModel.IsStatsViewActive)
         {
-            SetTopHeaderHidden(false);
-            _lastWorkspaceScrollY = y;
-            return;
+            ViewModel.SetStatsPeriod(false);
         }
-
-        if (maxScroll > 60 && y >= maxScroll - 24)
+        else
         {
-            _lastWorkspaceScrollY = y;
-            return;
-        }
-
-        double delta = y - _lastWorkspaceScrollY;
-        if (delta > 14 && y > 48)
-        {
-            SetTopHeaderHidden(true);
-            _lastWorkspaceScrollY = y;
-        }
-        else if (delta < -20)
-        {
-            SetTopHeaderHidden(false);
-            _lastWorkspaceScrollY = y;
+            ViewModel.SelectToday();
         }
     }
 
-    private void SetTopHeaderHidden(bool hide)
+    private void OnSelectYesterdayClick(object sender, RoutedEventArgs e)
     {
-        if (_isTopHeaderHidden == hide) return;
-        _isTopHeaderHidden = hide;
-
-        TopHeaderBarGrid.IsHitTestVisible = !hide;
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var dur = new Duration(TimeSpan.FromMilliseconds(220));
-
-        var opAnim = new DoubleAnimation { To = hide ? 0.0 : 1.0, Duration = dur, EasingFunction = easing };
-        Storyboard.SetTarget(opAnim, TopHeaderBarGrid);
-        Storyboard.SetTargetProperty(opAnim, "Opacity");
-
-        var yAnim = new DoubleAnimation { To = hide ? -78.0 : 0.0, Duration = dur, EasingFunction = easing };
-        Storyboard.SetTarget(yAnim, TopHeaderTranslate);
-        Storyboard.SetTargetProperty(yAnim, "Y");
-
-        var edgeAnim = new DoubleAnimation { To = hide ? 0.0 : 1.0, Duration = dur, EasingFunction = easing };
-        Storyboard.SetTarget(edgeAnim, TopEdgeBlurHost);
-        Storyboard.SetTargetProperty(edgeAnim, "Opacity");
-
-        var sb = new Storyboard();
-        sb.Children.Add(opAnim);
-        sb.Children.Add(yAnim);
-        sb.Children.Add(edgeAnim);
-        sb.Begin();
+        if (ViewModel.IsStatsViewActive)
+        {
+            ViewModel.SetStatsPeriod(true);
+        }
+        else
+        {
+            ViewModel.SelectYesterday();
+        }
     }
 
     private void OnClearCategoryFilterClick(object sender, RoutedEventArgs e)
-    {
-        SetTopHeaderHidden(false);
-        ViewModel.ToggleCategoryFilter(null);
-    }
+        => ViewModel.ToggleCategoryFilter(null);
 
     private void OnCategoryHeaderFilterClick(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string categoryId })
         {
-            SetTopHeaderHidden(false);
             ViewModel.ToggleCategoryFilter(categoryId);
         }
     }
 
     private void OnToggleStatsViewClick(object sender, RoutedEventArgs e)
     {
-        SetTopHeaderHidden(false);
         ViewModel.ToggleStatsView();
         WorkspaceScrollViewer.ChangeView(0, 0, 1, disableAnimation: true);
     }
@@ -933,10 +884,6 @@ public sealed partial class MainWindow : Window
         StatsContentPanel.Children.Clear();
         bool isMonth = ViewModel.StatsPeriodIsMonth;
         var (items, totalCompletions, activeDays, totalDays, topName, periodTitle, periodSubtitle, canGoNext) = ViewModel.BuildActivityStats(isMonth);
-
-        var headerGrid = new Grid { ColumnSpacing = 12 };
-        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var titleStack = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -960,45 +907,6 @@ public sealed partial class MainWindow : Window
                 Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 148, 153, 166))
             });
         }
-
-        Button CreatePeriodPill(string label, bool targetMonth)
-        {
-            bool active = isMonth == targetMonth;
-            var btn = new Button
-            {
-                Content = label,
-                Height = 30,
-                Padding = new Thickness(16, 0, 16, 0),
-                Style = (Style)Application.Current.Resources["LiquidPillSegmentButtonStyle"],
-                Background = new SolidColorBrush(active ? ColorHelper.FromArgb(255, 184, 245, 0) : ColorHelper.FromArgb(0, 0, 0, 0)),
-                Foreground = new SolidColorBrush(active ? ColorHelper.FromArgb(255, 13, 14, 18) : ColorHelper.FromArgb(255, 165, 171, 186)),
-                FontSize = 12.5,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
-            };
-            btn.Click += (_, _) => ViewModel.SetStatsPeriod(targetMonth);
-            return btn;
-        }
-
-        var toggleBorder = new Border
-        {
-            CornerRadius = new CornerRadius(18),
-            Background = new SolidColorBrush(ColorHelper.FromArgb(92, 13, 14, 18)),
-            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(30, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(4),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 4,
-                Children = { CreatePeriodPill("Semana", false), CreatePeriodPill("Mes", true) }
-            }
-        };
-
-        Grid.SetColumn(titleStack, 0);
-        Grid.SetColumn(toggleBorder, 1);
-        headerGrid.Children.Add(titleStack);
-        headerGrid.Children.Add(toggleBorder);
 
         var navRow = new Grid { Margin = new Thickness(0, 10, 0, 0) };
         navRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1048,7 +956,7 @@ public sealed partial class MainWindow : Window
         navRow.Children.Add(nextBtn);
 
         var headerContainer = new StackPanel { Spacing = 2 };
-        headerContainer.Children.Add(headerGrid);
+        headerContainer.Children.Add(titleStack);
         headerContainer.Children.Add(navRow);
 
         StatsContentPanel.Children.Add(new Border
@@ -1293,29 +1201,89 @@ public sealed partial class MainWindow : Window
     {
         try
         {
+            ++_inspectorAnimGeneration;
+            _isClosingInspector = false;
+            InspectorRootGrid.IsHitTestVisible = true;
+
             ElementCompositionPreview.SetIsTranslationEnabled(InspectorRootGrid, true);
             Visual visual = ElementCompositionPreview.GetElementVisual(InspectorRootGrid);
             Compositor compositor = visual.Compositor;
 
-            var slideEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1.0f), new Vector2(0.30f, 1.0f));
-            var fadeEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.20f, 0.0f), new Vector2(0.20f, 1.0f));
+            var easeOutCubic = compositor.CreateCubicBezierEasingFunction(new Vector2(0.22f, 0.61f), new Vector2(0.36f, 1.0f));
 
             var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(300);
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(320);
             opacityAnim.InsertKeyFrame(0.0f, 0.0f);
-            opacityAnim.InsertKeyFrame(0.38f, 1.0f, fadeEase);
-            opacityAnim.InsertKeyFrame(1.0f, 1.0f);
+            opacityAnim.InsertKeyFrame(1.0f, 1.0f, easeOutCubic);
 
             var translationAnim = compositor.CreateVector3KeyFrameAnimation();
-            translationAnim.Duration = TimeSpan.FromMilliseconds(320);
-            translationAnim.InsertKeyFrame(0.0f, new Vector3(-340.0f, 0.0f, 0.0f));
-            translationAnim.InsertKeyFrame(1.0f, Vector3.Zero, slideEase);
+            translationAnim.Duration = TimeSpan.FromMilliseconds(400);
+            translationAnim.InsertKeyFrame(0.0f, new Vector3(-56.0f, 0.0f, 0.0f));
+            translationAnim.InsertKeyFrame(1.0f, Vector3.Zero, easeOutCubic);
 
             visual.StartAnimation("Opacity", opacityAnim);
             visual.StartAnimation("Translation", translationAnim);
         }
         catch
         {
+        }
+    }
+
+    private void CloseInspectorWithAnimation()
+    {
+        if (_isClosingInspector || ViewModel.InspectedActivity is null) return;
+
+        try
+        {
+            _isClosingInspector = true;
+            int gen = ++_inspectorAnimGeneration;
+            InspectorRootGrid.IsHitTestVisible = false;
+
+            ElementCompositionPreview.SetIsTranslationEnabled(InspectorRootGrid, true);
+            Visual visual = ElementCompositionPreview.GetElementVisual(InspectorRootGrid);
+            Compositor compositor = visual.Compositor;
+
+            var exitEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.40f, 0.0f), new Vector2(0.20f, 1.0f));
+            CompositionScopedBatch batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+
+            var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+            opacityAnim.Duration = TimeSpan.FromMilliseconds(240);
+            opacityAnim.InsertKeyFrame(0.0f, 1.0f);
+            opacityAnim.InsertKeyFrame(1.0f, 0.0f, exitEase);
+
+            var translationAnim = compositor.CreateVector3KeyFrameAnimation();
+            translationAnim.Duration = TimeSpan.FromMilliseconds(260);
+            translationAnim.InsertKeyFrame(0.0f, Vector3.Zero);
+            translationAnim.InsertKeyFrame(1.0f, new Vector3(-48.0f, 0.0f, 0.0f), exitEase);
+
+            visual.StartAnimation("Opacity", opacityAnim);
+            visual.StartAnimation("Translation", translationAnim);
+
+            batch.Completed += (_, _) =>
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (gen != _inspectorAnimGeneration) return;
+
+                    _isClosingInspector = false;
+                    _wasInspectorOpen = false;
+                    ViewModel.CloseReadOnlyInspector();
+
+                    visual.StopAnimation("Opacity");
+                    visual.StopAnimation("Translation");
+                    visual.Opacity = 1.0f;
+                    visual.Properties.InsertVector3("Translation", Vector3.Zero);
+                    InspectorRootGrid.IsHitTestVisible = true;
+                });
+            };
+            batch.End();
+        }
+        catch
+        {
+            _isClosingInspector = false;
+            _wasInspectorOpen = false;
+            InspectorRootGrid.IsHitTestVisible = true;
+            ViewModel.CloseReadOnlyInspector();
         }
     }
 
@@ -1357,11 +1325,23 @@ public sealed partial class MainWindow : Window
     {
         if (sender is Button { Tag: ActivityItem activity })
         {
+            bool wasClosing = _isClosingInspector;
+            if (wasClosing)
+            {
+                _isClosingInspector = false;
+                _wasInspectorOpen = false;
+            }
+
             bool wasAlreadySame = ReferenceEquals(ViewModel.InspectedActivity, activity);
             ViewModel.OpenReadOnlyInspector(activity);
             if (wasAlreadySame)
             {
                 RefreshInspectorMarkdown(resetScroll: true);
+                if (wasClosing)
+                {
+                    _wasInspectorOpen = true;
+                    AnimateInspectorEntranceFromLeft();
+                }
             }
         }
     }
@@ -1375,7 +1355,7 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnCloseInspectorClick(object sender, RoutedEventArgs e)
-        => ViewModel.CloseReadOnlyInspector();
+        => CloseInspectorWithAnimation();
 
     private async void OnActivityToggleClick(object sender, RoutedEventArgs e)
     {

@@ -396,8 +396,7 @@
                           Grid.Column="1"
                           Canvas.ZIndex="0"
                           VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled"
-                          ViewChanged="OnWorkspaceScrollViewChanged">
+                          HorizontalScrollBarVisibility="Disabled">
                 <Grid MaxWidth="1260" HorizontalAlignment="Stretch">
                     <StackPanel Spacing="18" Padding="24,108,24,78">
                         <StackPanel Spacing="18"
@@ -498,11 +497,7 @@
                   MaxWidth="1260"
                   HorizontalAlignment="Stretch"
                   Padding="24,38,24,0"
-                  Canvas.ZIndex="2"
-                  Visibility="{x:Bind ViewModel.DashboardContentVisibility, Mode=OneWay}">
-                <Grid.RenderTransform>
-                    <TranslateTransform x:Name="TopHeaderTranslate" />
-                </Grid.RenderTransform>
+                  Canvas.ZIndex="2">
                 <Grid HorizontalAlignment="Center"
                       VerticalAlignment="Center"
                       UseLayoutRounding="False">
@@ -521,39 +516,39 @@
                         <Button Height="32"
                                 Padding="16,0"
                                 Style="{StaticResource LiquidPillSegmentButtonStyle}"
-                                Background="{x:Bind ViewModel.TodayPillBackground, Mode=OneWay}"
-                                BorderBrush="{x:Bind ViewModel.TodayPillBorderBrush, Mode=OneWay}"
+                                Background="{x:Bind ViewModel.TopLeftPillBackground, Mode=OneWay}"
+                                BorderBrush="{x:Bind ViewModel.TopLeftPillBorderBrush, Mode=OneWay}"
                                 Click="OnSelectTodayClick">
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <Path Width="14"
                                       Height="14"
                                       VerticalAlignment="Center"
                                       Data="{x:Bind vm:SolarSystemIcons.Calendar14}"
-                                      Stroke="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}"
+                                      Stroke="{x:Bind ViewModel.TopLeftPillForeground, Mode=OneWay}"
                                       StrokeThickness="1.6"
                                       StrokeStartLineCap="Round"
                                       StrokeEndLineCap="Round"
                                       StrokeLineJoin="Round"
                                       UseLayoutRounding="True" />
-                                <TextBlock Text="Hoy"
+                                <TextBlock Text="{x:Bind ViewModel.TopLeftPillLabel, Mode=OneWay}"
                                            FontSize="13"
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center"
-                                           Foreground="{x:Bind ViewModel.TodayPillForeground, Mode=OneWay}" />
+                                           Foreground="{x:Bind ViewModel.TopLeftPillForeground, Mode=OneWay}" />
                             </StackPanel>
                         </Button>
 
                         <Button Height="32"
                                 Padding="16,0"
                                 Style="{StaticResource LiquidPillSegmentButtonStyle}"
-                                Background="{x:Bind ViewModel.YesterdayPillBackground, Mode=OneWay}"
-                                BorderBrush="{x:Bind ViewModel.YesterdayPillBorderBrush, Mode=OneWay}"
+                                Background="{x:Bind ViewModel.TopRightPillBackground, Mode=OneWay}"
+                                BorderBrush="{x:Bind ViewModel.TopRightPillBorderBrush, Mode=OneWay}"
                                 Click="OnSelectYesterdayClick">
-                            <TextBlock Text="Ayer"
+                            <TextBlock Text="{x:Bind ViewModel.TopRightPillLabel, Mode=OneWay}"
                                        FontSize="13"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center"
-                                       Foreground="{x:Bind ViewModel.YesterdayPillForeground, Mode=OneWay}" />
+                                       Foreground="{x:Bind ViewModel.TopRightPillForeground, Mode=OneWay}" />
                         </Button>
                     </StackPanel>
                 </Grid>

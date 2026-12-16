@@ -542,6 +542,17 @@ public sealed class DashboardViewModel : ObservableObject
     public SolidColorBrush YesterdayPillBackground => IsYesterdaySelected ? PillActiveBgBrush : TransparentBrush;
     public Brush YesterdayPillBorderBrush => IsYesterdaySelected ? PillActiveBorderBrush : TransparentBrush;
     public SolidColorBrush YesterdayPillForeground => IsYesterdaySelected ? NeonLimeBrush : MutedBrush;
+
+    private bool IsTopLeftPillSelected => IsStatsViewActive ? !StatsPeriodIsMonth : IsTodaySelected;
+    private bool IsTopRightPillSelected => IsStatsViewActive ? StatsPeriodIsMonth : IsYesterdaySelected;
+    public string TopLeftPillLabel => IsStatsViewActive ? "Semana" : "Hoy";
+    public string TopRightPillLabel => IsStatsViewActive ? "Mes" : "Ayer";
+    public SolidColorBrush TopLeftPillBackground => IsTopLeftPillSelected ? PillActiveBgBrush : TransparentBrush;
+    public Brush TopLeftPillBorderBrush => IsTopLeftPillSelected ? PillActiveBorderBrush : TransparentBrush;
+    public SolidColorBrush TopLeftPillForeground => IsTopLeftPillSelected ? NeonLimeBrush : MutedBrush;
+    public SolidColorBrush TopRightPillBackground => IsTopRightPillSelected ? PillActiveBgBrush : TransparentBrush;
+    public Brush TopRightPillBorderBrush => IsTopRightPillSelected ? PillActiveBorderBrush : TransparentBrush;
+    public SolidColorBrush TopRightPillForeground => IsTopRightPillSelected ? NeonLimeBrush : MutedBrush;
     private bool _isStatsViewActive;
     private bool _statsPeriodIsMonth;
     private int _statsWeekOffset;
@@ -567,6 +578,7 @@ public sealed class DashboardViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(StatsVisibility));
                 OnPropertyChanged(nameof(DashboardContentVisibility));
+                NotifyTopPillProperties();
                 NotifyRailBrushes();
             }
         }
@@ -579,6 +591,7 @@ public sealed class DashboardViewModel : ObservableObject
         {
             if (SetProperty(ref _statsPeriodIsMonth, value))
             {
+                NotifyTopPillProperties();
                 StatsUpdated?.Invoke();
             }
         }
@@ -1515,6 +1528,19 @@ public sealed class DashboardViewModel : ObservableObject
         OnPropertyChanged(nameof(YesterdayPillBackground));
         OnPropertyChanged(nameof(YesterdayPillBorderBrush));
         OnPropertyChanged(nameof(YesterdayPillForeground));
+        NotifyTopPillProperties();
+    }
+
+    private void NotifyTopPillProperties()
+    {
+        OnPropertyChanged(nameof(TopLeftPillLabel));
+        OnPropertyChanged(nameof(TopRightPillLabel));
+        OnPropertyChanged(nameof(TopLeftPillBackground));
+        OnPropertyChanged(nameof(TopLeftPillBorderBrush));
+        OnPropertyChanged(nameof(TopLeftPillForeground));
+        OnPropertyChanged(nameof(TopRightPillBackground));
+        OnPropertyChanged(nameof(TopRightPillBorderBrush));
+        OnPropertyChanged(nameof(TopRightPillForeground));
     }
 
     private void NotifyRailBrushes()
