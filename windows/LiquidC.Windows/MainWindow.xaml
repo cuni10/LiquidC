@@ -199,15 +199,17 @@
             </DataTemplate>
         </Grid.Resources>
 
-        <!-- CAPA 0 GLOBAL: Surface #0D0E12 + Wallpaper Local + Dimming -->
+        <!-- CAPA 0 GLOBAL: Surface #0D0E12 + Wallpaper Local + Blur + Dimming -->
         <Grid IsHitTestVisible="False">
             <Border Background="{StaticResource SurfaceBrush}" />
             <Image x:Name="WallpaperImage"
                    Stretch="UniformToFill"
-                   Opacity="0.28" />
+                   Opacity="1.0" />
+            <Grid x:Name="WallpaperBlurHost"
+                  IsHitTestVisible="False" />
             <Rectangle x:Name="DimmingOverlay"
                        Fill="#FF0D0E12"
-                       Opacity="0.82" />
+                       Opacity="0.78" />
         </Grid>
 
         <!-- CAPA 1: LAYOUT HORIZONTAL ESTILO OBSIDIAN + LIQUID GLASS -->

@@ -234,6 +234,9 @@ public sealed class LocalDeviceSettings
     [JsonPropertyName("wallpaperDimming")]
     public double WallpaperDimming { get; set; } = 0.78;
 
+    [JsonPropertyName("wallpaperBlur")]
+    public double WallpaperBlur { get; set; } = 0.78;
+
     /// <summary>
     /// Lista de IDs de categorías visibles en el menú lateral. Null = mostrar todas las activas por defecto.
     /// </summary>

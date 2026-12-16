@@ -7,16 +7,21 @@ import UIKit
 final class LocalWallpaperStore: ObservableObject {
     @Published private(set) var customImage: UIImage?
     @Published var dimmingOpacity: Double = 0.78
+    @Published var blurIntensity: Double = 0.78
 
     private let wallpaperURL: URL
     private let dimmingKey = "liquidc.wallpaper.dimming"
+    private let blurKey = "liquidc.wallpaper.blur"
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         self.wallpaperURL = docs.appendingPathComponent("liquidc_ios_wallpaper.jpg")
 
         if UserDefaults.standard.object(forKey: dimmingKey) != nil {
-            self.dimmingOpacity = UserDefaults.standard.double(forKey: dimmingKey)
+            self.dimmingOpacity = min(max(UserDefaults.standard.double(forKey: dimmingKey), 0.10), 1.00)
+        }
+        if UserDefaults.standard.object(forKey: blurKey) != nil {
+            self.blurIntensity = min(max(UserDefaults.standard.double(forKey: blurKey), 0.0), 1.0)
         }
         loadFromDisk()
     }
@@ -39,7 +44,12 @@ final class LocalWallpaperStore: ObservableObject {
     }
 
     func updateDimming(_ value: Double) {
-        dimmingOpacity = min(max(value, 0.45), 0.95)
+        dimmingOpacity = min(max(value, 0.10), 1.00)
         UserDefaults.standard.set(dimmingOpacity, forKey: dimmingKey)
+    }
+
+    func updateBlur(_ value: Double) {
+        blurIntensity = min(max(value, 0.0), 1.0)
+        UserDefaults.standard.set(blurIntensity, forKey: blurKey)
     }
 }

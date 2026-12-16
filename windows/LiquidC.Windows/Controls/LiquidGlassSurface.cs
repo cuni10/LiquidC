@@ -23,6 +23,52 @@ public static class LiquidGlassSurface
     public static string? LastError { get; private set; }
 
     /// <summary>
+    /// Aplica o actualiza desenfoque GPU dinámico (0..44 px) directamente sobre la capa del wallpaper.
+    /// </summary>
+    public static void UpdateWallpaperBlur(FrameworkElement host, float blurAmount)
+    {
+        try
+        {
+            float clamped = Math.Clamp(blurAmount, 0f, 44f);
+            if (clamped < 0.25f)
+            {
+                ElementCompositionPreview.SetElementChildVisual(host, null);
+                return;
+            }
+
+            if (ElementCompositionPreview.GetElementChildVisual(host) is SpriteVisual existingVisual &&
+                existingVisual.Brush is CompositionEffectBrush existingBrush)
+            {
+                existingBrush.Properties.InsertScalar("WallpaperBlur.BlurAmount", clamped);
+                return;
+            }
+
+            Compositor compositor = ElementCompositionPreview.GetElementVisual(host).Compositor;
+            var blur = new GaussianBlurEffect
+            {
+                Name = "WallpaperBlur",
+                BlurAmount = clamped,
+                BorderMode = EffectBorderMode.Hard,
+                Optimization = EffectOptimization.Balanced,
+                Source = new CompositionEffectSourceParameter("backdrop")
+            };
+
+            CompositionEffectFactory factory = compositor.CreateEffectFactory(blur, ["WallpaperBlur.BlurAmount"]);
+            CompositionEffectBrush brush = factory.CreateBrush();
+            brush.SetSourceParameter("backdrop", compositor.CreateBackdropBrush());
+
+            SpriteVisual sprite = compositor.CreateSpriteVisual();
+            sprite.RelativeSizeAdjustment = Vector2.One;
+            sprite.Brush = brush;
+            ElementCompositionPreview.SetElementChildVisual(host, sprite);
+        }
+        catch (Exception ex)
+        {
+            RecordError("WallpaperBlur", ex);
+        }
+    }
+
+    /// <summary>
     /// Adjunta desenfoque Liquid Glass extendido con meseta tras la barra superior e inferior al hacer scroll,
     /// replicando el acabado suave y uniforme de los menús modales.
     /// </summary>

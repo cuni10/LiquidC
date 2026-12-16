@@ -8,22 +8,23 @@ private enum DashboardPage: String, Hashable, Sendable {
 
 @MainActor
 private final class BarScrollController: ObservableObject {
-    static let maxHideOffset: CGFloat = 76
+    static let maxHideOffset: CGFloat = 78
 
-    @Published var topBarOffset: CGFloat = 0
+    @Published var isTopBarHidden: Bool = false
     @Published var isBottomBarCompact: Bool = false
 
     private var lastY: CGFloat = 0
     private var lastCompactToggleTime: TimeInterval = 0
+    private var lastTopToggleTime: TimeInterval = 0
 
     func resetToVisible(animated: Bool = true) {
         lastY = 0
         let apply = {
-            self.topBarOffset = 0
+            self.isTopBarHidden = false
             self.isBottomBarCompact = false
         }
         if animated {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) { apply() }
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) { apply() }
         } else {
             apply()
         }
@@ -31,34 +32,29 @@ private final class BarScrollController: ObservableObject {
 
     func handleScroll(_ metrics: ScrollBarMetrics) {
         if !metrics.isScrollable {
-            if topBarOffset != 0 || isBottomBarCompact {
+            if isTopBarHidden || isBottomBarCompact {
                 resetToVisible(animated: true)
             }
             lastY = 0
             return
         }
 
-        if metrics.offsetY <= 0 {
-            if topBarOffset != 0 {
-                topBarOffset = 0
-            }
-            if isBottomBarCompact {
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+        let now = Date().timeIntervalSinceReferenceDate
+
+        if metrics.offsetY <= 12 {
+            if isTopBarHidden || isBottomBarCompact {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                    isTopBarHidden = false
                     isBottomBarCompact = false
                 }
+                lastTopToggleTime = now
+                lastCompactToggleTime = now
             }
-            lastY = 0
+            lastY = max(0, metrics.offsetY)
             return
         }
 
-        if metrics.remainingToBottom <= 44 {
-            if metrics.offsetY > lastY {
-                let dy = metrics.offsetY - lastY
-                let nextTop = max(-Self.maxHideOffset, topBarOffset - dy)
-                if abs(nextTop - topBarOffset) >= 0.5 {
-                    topBarOffset = nextTop
-                }
-            }
+        if metrics.remainingToBottom <= 46 {
             lastY = max(lastY, metrics.offsetY)
             return
         }
@@ -67,47 +63,34 @@ private final class BarScrollController: ObservableObject {
         lastY = metrics.offsetY
         guard abs(dy) >= 0.5 else { return }
 
-        // Seguimiento 1:1 estilo Instagram: al bajar queda arriba y desaparece; al subir vuelve suave
-        let nextTop = min(0, max(-Self.maxHideOffset, topBarOffset - dy))
-        if abs(nextTop - topBarOffset) >= 0.5 {
-            topBarOffset = nextTop
-        }
-
-        let now = Date().timeIntervalSinceReferenceDate
-        if metrics.offsetY <= 18 {
-            if isBottomBarCompact {
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                    isBottomBarCompact = false
-                }
-                lastCompactToggleTime = now
-            }
-        } else if dy > 6 && nextTop <= -Self.maxHideOffset + 12 && metrics.offsetY > 40 {
-            if !isBottomBarCompact && (now - lastCompactToggleTime) > 0.16 {
+        // Al empezar a scrollear hacia abajo: encoge barra inferior y oculta barra superior con animación suave
+        if dy > 2 && metrics.offsetY > 14 {
+            if !isBottomBarCompact && (now - lastCompactToggleTime) > 0.14 {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                     isBottomBarCompact = true
                 }
                 lastCompactToggleTime = now
             }
-        } else if dy < -6 && nextTop >= -24 {
+            if !isTopBarHidden && metrics.offsetY > 24 && (now - lastTopToggleTime) > 0.14 {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                    isTopBarHidden = true
+                }
+                lastTopToggleTime = now
+            }
+        } else if dy < -12 {
+            // Al scrollear hacia arriba (fuera del fondo): reaparecen suavemente animados
+            if isTopBarHidden && (now - lastTopToggleTime) > 0.16 {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    isTopBarHidden = false
+                }
+                lastTopToggleTime = now
+            }
             if isBottomBarCompact && (now - lastCompactToggleTime) > 0.16 {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                     isBottomBarCompact = false
                 }
                 lastCompactToggleTime = now
             }
-        }
-    }
-
-    func handleScrollIdle(isScrolling: Bool) {
-        guard !isScrolling else { return }
-        guard topBarOffset < 0 && topBarOffset > -Self.maxHideOffset else { return }
-        if lastY < Self.maxHideOffset {
-            topBarOffset = -lastY
-            return
-        }
-        let target: CGFloat = topBarOffset > -Self.maxHideOffset * 0.5 ? 0 : -Self.maxHideOffset
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-            topBarOffset = target
         }
     }
 }
@@ -121,23 +104,19 @@ private struct ScrollBarMetrics: Equatable, Sendable {
 private struct TopBarOverlayHost: View {
     @ObservedObject var store: FirestoreManager
     @ObservedObject var barScroll: BarScrollController
-    let isShowingStats: Bool
     let onOpenNewActivity: () -> Void
     let onOpenSettings: () -> Void
 
     var body: some View {
-        let offsetY = isShowingStats ? -BarScrollController.maxHideOffset - 12 : barScroll.topBarOffset
-        let progress = isShowingStats ? 0.0 : max(0.0, min(1.0, 1.0 + (barScroll.topBarOffset / 58.0)))
-
         LiquidGlassTopBar(
             store: store,
             onOpenNewActivity: onOpenNewActivity,
             onOpenSettings: onOpenSettings
         )
-        .offset(y: offsetY)
-        .opacity(progress)
-        .allowsHitTesting(!isShowingStats && barScroll.topBarOffset > -28)
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isShowingStats)
+        .offset(y: barScroll.isTopBarHidden ? -BarScrollController.maxHideOffset : 0)
+        .opacity(barScroll.isTopBarHidden ? 0 : 1)
+        .allowsHitTesting(!barScroll.isTopBarHidden)
+        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: barScroll.isTopBarHidden)
     }
 }
 
@@ -183,7 +162,7 @@ struct DashboardView: View {
                         .resizable()
                         .scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height)
-                        .blur(radius: 38)
+                        .blur(radius: wallpaperStore.blurIntensity * 44.0)
                         .clipped()
                 }
                 .ignoresSafeArea()
@@ -232,18 +211,6 @@ struct DashboardView: View {
                 .scrollDisabled(store.draggingCategoryId != nil)
                 .onChange(of: activePage) { _, _ in
                     barScroll.resetToVisible(animated: true)
-                }
-                .overlay(alignment: .top) {
-                    TopBarOverlayHost(
-                        store: store,
-                        barScroll: barScroll,
-                        isShowingStats: activePage == .stats,
-                        onOpenNewActivity: {
-                            preselectedCategoryIdForNew = nil
-                            isCreatingNewActivity = true
-                        },
-                        onOpenSettings: { isShowingSettings = true }
-                    )
                 }
                 .overlay(alignment: .bottom) {
                     BottomBarOverlayHost(
@@ -341,8 +308,16 @@ struct DashboardView: View {
         } action: { _, metrics in
             barScroll.handleScroll(metrics)
         }
-        .onScrollPhaseChange { _, newPhase in
-            barScroll.handleScrollIdle(isScrolling: newPhase.isScrolling)
+        .overlay(alignment: .top) {
+            TopBarOverlayHost(
+                store: store,
+                barScroll: barScroll,
+                onOpenNewActivity: {
+                    preselectedCategoryIdForNew = nil
+                    isCreatingNewActivity = true
+                },
+                onOpenSettings: { isShowingSettings = true }
+            )
         }
         .onDrop(of: [.text], isTargeted: nil) { _ in
             store.finishCategoryDrag()

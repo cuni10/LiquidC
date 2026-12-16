@@ -176,20 +176,26 @@ struct StatsDashboardSectionView: View {
                                         )
                                 }
 
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Capsule()
-                                            .fill(Color.white.opacity(0.08))
-                                            .frame(height: 6)
-
-                                        if item.ratio > 0 {
-                                            Capsule()
-                                                .fill(Color.neonLime)
-                                                .frame(width: max(8, geo.size.width * item.ratio), height: 6)
-                                        }
+                                let totalSlots = max(stats.totalDays, item.count)
+                                LazyVGrid(
+                                    columns: [GridItem(.adaptive(minimum: 10, maximum: 12), spacing: 4)],
+                                    alignment: .leading,
+                                    spacing: 4
+                                ) {
+                                    ForEach(0..<totalSlots, id: \.self) { idx in
+                                        let isFilled = idx < item.count
+                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                            .fill(isFilled ? Color.neonLime : Color.white.opacity(0.10))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                                    .strokeBorder(
+                                                        isFilled ? Color.neonLime.opacity(0.55) : Color.white.opacity(0.07),
+                                                        lineWidth: 0.8
+                                                    )
+                                            )
+                                            .frame(width: 10, height: 10)
                                     }
                                 }
-                                .frame(height: 6)
                             }
                             .padding(12)
                             .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))

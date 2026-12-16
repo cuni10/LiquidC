@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Barra inferior nativa iOS 26 Liquid Glass estilo Instagram:
-/// Máximo 5 íconos bien espaciados (`Todas` + hasta 3 categorías + `Estadísticas`),
-/// con tinte sutil del color de la app para diferenciarse del fondo.
+/// Barra inferior nativa iOS 26 Liquid Glass oscura de alto contraste:
+/// Fondo oscuro con íconos blanco nítido y verde neón de la app al seleccionar.
 struct LiquidGlassBottomBar: View {
     @ObservedObject var store: FirestoreManager
     @Binding var isShowingStats: Bool
@@ -28,12 +27,12 @@ struct LiquidGlassBottomBar: View {
                     SolarIcon(
                         kind: .widget,
                         size: iconSize,
-                        color: isAllSelected ? .neonLime : .onSurfaceVariant,
-                        lineWidth: 1.8
+                        color: isAllSelected ? .neonLime : .white.opacity(0.92),
+                        lineWidth: 1.85
                     )
                     .frame(width: buttonSize, height: buttonSize)
                     .background(
-                        isAllSelected ? Color.neonLime.opacity(0.20) : Color.white.opacity(0.001),
+                        isAllSelected ? Color.neonLime.opacity(0.18) : Color.white.opacity(0.001),
                         in: Circle()
                     )
                     .contentShape(Circle())
@@ -53,12 +52,12 @@ struct LiquidGlassBottomBar: View {
                         SolarIcon(
                             kind: SolarIconKind.forCategory(category),
                             size: iconSize,
-                            color: isSelected ? .neonLime : .onSurfaceVariant,
-                            lineWidth: 1.8
+                            color: isSelected ? .neonLime : .white.opacity(0.92),
+                            lineWidth: 1.85
                         )
                         .frame(width: buttonSize, height: buttonSize)
                         .background(
-                            isSelected ? Color.neonLime.opacity(0.20) : Color.white.opacity(0.001),
+                            isSelected ? Color.neonLime.opacity(0.18) : Color.white.opacity(0.001),
                             in: Circle()
                         )
                         .contentShape(Circle())
@@ -68,7 +67,7 @@ struct LiquidGlassBottomBar: View {
                 }
 
                 Capsule()
-                    .fill(Color.white.opacity(0.22))
+                    .fill(Color.white.opacity(0.24))
                     .frame(width: 1.5, height: isCompact ? 16 : 22)
 
                 Button {
@@ -80,12 +79,12 @@ struct LiquidGlassBottomBar: View {
                     SolarIcon(
                         kind: .chartSquare,
                         size: iconSize,
-                        color: isShowingStats ? .neonLime : .onSurfaceVariant,
-                        lineWidth: 1.8
+                        color: isShowingStats ? .neonLime : .white.opacity(0.92),
+                        lineWidth: 1.85
                     )
                     .frame(width: buttonSize, height: buttonSize)
                     .background(
-                        isShowingStats ? Color.neonLime.opacity(0.20) : Color.white.opacity(0.001),
+                        isShowingStats ? Color.neonLime.opacity(0.18) : Color.white.opacity(0.001),
                         in: Circle()
                     )
                     .contentShape(Circle())
@@ -95,24 +94,24 @@ struct LiquidGlassBottomBar: View {
             }
             .padding(.horizontal, capsuleHorizontalPadding)
             .padding(.vertical, capsuleVerticalPadding)
-            .background(Color.liquidDeepSurface.opacity(0.36), in: Capsule())
-            .glassEffect(.regular.tint(Color.neonLime.opacity(0.14)).interactive(), in: .capsule)
+            .background(Color(red: 11.0 / 255.0, green: 13.0 / 255.0, blue: 18.0 / 255.0).opacity(0.76), in: Capsule())
+            .glassEffect(.regular.tint(Color.black.opacity(0.62)).interactive(), in: .capsule)
             .overlay(
                 Capsule().strokeBorder(
                     LinearGradient(
-                        colors: [Color.neonLime.opacity(0.40), Color.white.opacity(0.14), Color.neonLime.opacity(0.24)],
+                        colors: [Color.white.opacity(0.20), Color.white.opacity(0.08), Color.neonLime.opacity(0.18)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
                     lineWidth: 1
                 )
             )
-            .shadow(color: .black.opacity(0.46), radius: 16, y: 6)
-            .opacity(isCompact ? 0.94 : 1.0)
+            .shadow(color: .black.opacity(0.55), radius: 18, y: 7)
+            .opacity(isCompact ? 0.96 : 1.0)
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .padding(.bottom, isCompact ? 1 : 4)
-            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: isCompact)
+            .animation(.spring(response: 0.30, dampingFraction: 0.84), value: isCompact)
         }
     }
 }

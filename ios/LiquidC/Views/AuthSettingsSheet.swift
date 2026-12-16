@@ -61,7 +61,27 @@ struct AuthSettingsSheet: View {
                                                 get: { wallpaperStore.dimmingOpacity },
                                                 set: { wallpaperStore.updateDimming($0) }
                                             ),
-                                            in: 0.45...0.95
+                                            in: 0.10...1.00
+                                        )
+                                        .tint(Color.neonLime)
+
+                                        HStack {
+                                            Text("Desenfoque")
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(Color.onSurface)
+                                            Spacer()
+                                            Text("\(Int((wallpaperStore.blurIntensity * 100).rounded()))%")
+                                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(Color.neonLime)
+                                        }
+                                        .padding(.top, 4)
+
+                                        Slider(
+                                            value: Binding(
+                                                get: { wallpaperStore.blurIntensity },
+                                                set: { wallpaperStore.updateBlur($0) }
+                                            ),
+                                            in: 0.0...1.0
                                         )
                                         .tint(Color.neonLime)
                                     }

@@ -747,7 +747,9 @@ public sealed partial class MainWindow : Window
 
     private void ApplyLocalWallpaper()
     {
-        DimmingOverlay.Opacity = Math.Clamp(ViewModel.DeviceSettings.WallpaperDimming, 0.45, 0.95);
+        DimmingOverlay.Opacity = Math.Clamp(ViewModel.DeviceSettings.WallpaperDimming, 0.10, 1.00);
+        float blurPx = (float)(Math.Clamp(ViewModel.DeviceSettings.WallpaperBlur, 0.0, 1.0) * 44.0);
+        LiquidGlassSurface.UpdateWallpaperBlur(WallpaperBlurHost, blurPx);
 
         string customPath = ViewModel.DeviceSettings.LocalWallpaperPath;
         string? targetPath = null;
@@ -1173,30 +1175,40 @@ public sealed partial class MainWindow : Window
                 topRow.Children.Add(labelStack);
                 topRow.Children.Add(countBadge);
 
-                var trackGrid = new Grid
+                // Contador visual por bloquecitos (1 bloque encendido por cada vez realizada)
+                int totalSlots = Math.Max(totalDays, item.Count);
+                const int maxPerRow = 16;
+                var blocksRowsPanel = new StackPanel { Spacing = 4 };
+                for (int start = 0; start < totalSlots; start += maxPerRow)
                 {
-                    Height = 7,
-                    CornerRadius = new CornerRadius(3.5),
-                    Background = new SolidColorBrush(ColorHelper.FromArgb(20, 255, 255, 255))
-                };
-                if (item.Ratio > 0)
-                {
-                    var fillBar = new Border
+                    int rowCount = Math.Min(maxPerRow, totalSlots - start);
+                    var blockRowStack = new StackPanel
                     {
-                        Height = 7,
-                        CornerRadius = new CornerRadius(3.5),
-                        HorizontalAlignment = HorizontalAlignment.Left,
-                        Background = new SolidColorBrush(ColorHelper.FromArgb(255, 184, 245, 0))
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 4
                     };
-                    trackGrid.SizeChanged += (_, args) =>
+                    for (int idx = start; idx < start + rowCount; idx++)
                     {
-                        fillBar.Width = Math.Max(8, args.NewSize.Width * item.Ratio);
-                    };
-                    trackGrid.Children.Add(fillBar);
+                        bool filled = idx < item.Count;
+                        blockRowStack.Children.Add(new Border
+                        {
+                            Width = 10,
+                            Height = 10,
+                            CornerRadius = new CornerRadius(3),
+                            Background = new SolidColorBrush(filled
+                                ? ColorHelper.FromArgb(255, 184, 245, 0)
+                                : ColorHelper.FromArgb(26, 255, 255, 255)),
+                            BorderBrush = new SolidColorBrush(filled
+                                ? ColorHelper.FromArgb(140, 184, 245, 0)
+                                : ColorHelper.FromArgb(18, 255, 255, 255)),
+                            BorderThickness = new Thickness(1)
+                        });
+                    }
+                    blocksRowsPanel.Children.Add(blockRowStack);
                 }
 
                 rowStack.Children.Add(topRow);
-                rowStack.Children.Add(trackGrid);
+                rowStack.Children.Add(blocksRowsPanel);
 
                 listStack.Children.Add(new Border
                 {
@@ -2151,9 +2163,17 @@ public sealed partial class MainWindow : Window
         var dimmingSlider = new Slider
         {
             Header = "Oscurecimiento de fondo",
-            Minimum = 45,
-            Maximum = 95,
-            Value = ViewModel.DeviceSettings.WallpaperDimming * 100
+            Minimum = 10,
+            Maximum = 100,
+            Value = Math.Clamp(ViewModel.DeviceSettings.WallpaperDimming, 0.10, 1.00) * 100
+        };
+
+        var blurSlider = new Slider
+        {
+            Header = "Desenfoque de fondo",
+            Minimum = 0,
+            Maximum = 100,
+            Value = Math.Clamp(ViewModel.DeviceSettings.WallpaperBlur, 0.0, 1.0) * 100
         };
 
         pickWallpaperBtn.Click += async (_, _) =>
@@ -2175,7 +2195,13 @@ public sealed partial class MainWindow : Window
 
         dimmingSlider.ValueChanged += (_, args) =>
         {
-            DimmingOverlay.Opacity = Math.Clamp(args.NewValue / 100.0, 0.45, 0.95);
+            DimmingOverlay.Opacity = Math.Clamp(args.NewValue / 100.0, 0.10, 1.00);
+        };
+
+        blurSlider.ValueChanged += (_, args) =>
+        {
+            float blurPx = (float)(Math.Clamp(args.NewValue / 100.0, 0.0, 1.0) * 44.0);
+            LiquidGlassSurface.UpdateWallpaperBlur(WallpaperBlurHost, blurPx);
         };
 
         var appearanceStack = new StackPanel { Spacing = 10 };
@@ -2189,6 +2215,7 @@ public sealed partial class MainWindow : Window
         });
         appearanceStack.Children.Add(pickWallpaperBtn);
         appearanceStack.Children.Add(dimmingSlider);
+        appearanceStack.Children.Add(blurSlider);
 
         var sidebarSectionTitle = new TextBlock
         {
@@ -2482,7 +2509,8 @@ public sealed partial class MainWindow : Window
 
         if (accepted)
         {
-            ViewModel.DeviceSettings.WallpaperDimming = dimmingSlider.Value / 100.0;
+            ViewModel.DeviceSettings.WallpaperDimming = Math.Clamp(dimmingSlider.Value / 100.0, 0.10, 1.00);
+            ViewModel.DeviceSettings.WallpaperBlur = Math.Clamp(blurSlider.Value / 100.0, 0.0, 1.0);
             ApplyLocalWallpaper();
             await ViewModel.CacheStore.SaveDeviceSettingsAsync(ViewModel.DeviceSettings);
         }

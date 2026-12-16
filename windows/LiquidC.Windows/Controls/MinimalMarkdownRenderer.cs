@@ -677,58 +677,89 @@ public sealed class MarkdownSelectionSurface : Grid
 
     private void OnSurfacePointerMovedMonitor(object sender, PointerRoutedEventArgs e)
     {
-        if (_isDraggingFromEmpty) return;
+        if (!IsLoaded || _isDraggingFromEmpty) return;
 
-        foreach (Button btn in _checkButtons)
+        try
         {
-            Point pBtn = e.GetCurrentPoint(btn).Position;
-            if (pBtn.X >= -2 && pBtn.X <= btn.ActualWidth + 2 &&
-                pBtn.Y >= -2 && pBtn.Y <= btn.ActualHeight + 2)
+            // No interferir si ya hay un arrastre nativo activo dentro de RichTextBlock
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             {
-                _arrowOverlay.IsHitTestVisible = false;
                 return;
             }
-        }
 
-        Point pRtb = e.GetCurrentPoint(_rtb).Position;
-        bool overText = IsPointDirectlyOverTextGlyph(_rtb, pRtb);
-        _arrowOverlay.IsHitTestVisible = !overText;
+            foreach (Button btn in _checkButtons)
+            {
+                if (!btn.IsLoaded) continue;
+                Point pBtn = e.GetCurrentPoint(btn).Position;
+                if (pBtn.X >= -2 && pBtn.X <= btn.ActualWidth + 2 &&
+                    pBtn.Y >= -2 && pBtn.Y <= btn.ActualHeight + 2)
+                {
+                    _arrowOverlay.IsHitTestVisible = false;
+                    return;
+                }
+            }
+
+            Point pRtb = e.GetCurrentPoint(_rtb).Position;
+            bool overText = IsPointDirectlyOverTextGlyph(_rtb, pRtb);
+            _arrowOverlay.IsHitTestVisible = !overText;
+        }
+        catch
+        {
+            _arrowOverlay.IsHitTestVisible = true;
+        }
     }
 
     private void OnOverlayPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        var props = e.GetCurrentPoint(_arrowOverlay).Properties;
-        if (!props.IsLeftButtonPressed) return;
-
-        _isDraggingFromEmpty = true;
-        Focus(FocusState.Pointer);
-        _arrowOverlay.CapturePointer(e.Pointer);
-
-        _dragAnchor = ResolveNearestTextPointer(_rtb, e.GetCurrentPoint(_rtb).Position);
-        if (_dragAnchor is not null)
+        try
         {
-            _rtb.Select(_dragAnchor, _dragAnchor);
+            var props = e.GetCurrentPoint(_arrowOverlay).Properties;
+            if (!props.IsLeftButtonPressed) return;
+
+            _isDraggingFromEmpty = true;
+            Focus(FocusState.Pointer);
+            _arrowOverlay.CapturePointer(e.Pointer);
+
+            _dragAnchor = ResolveNearestTextPointer(_rtb, e.GetCurrentPoint(_rtb).Position);
+            if (_dragAnchor is not null)
+            {
+                _rtb.Select(_dragAnchor, _dragAnchor);
+            }
+            e.Handled = true;
         }
-        e.Handled = true;
+        catch
+        {
+            _isDraggingFromEmpty = false;
+            _dragAnchor = null;
+            try { _arrowOverlay.ReleasePointerCaptures(); } catch { }
+        }
     }
 
     private void OnOverlayPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_isDraggingFromEmpty || _dragAnchor is null) return;
 
-        TextPointer? current = ResolveNearestTextPointer(_rtb, e.GetCurrentPoint(_rtb).Position);
-        if (current is not null)
+        try
         {
-            _rtb.Select(_dragAnchor, current);
+            TextPointer? current = ResolveNearestTextPointer(_rtb, e.GetCurrentPoint(_rtb).Position);
+            if (current is not null)
+            {
+                _rtb.Select(_dragAnchor, current);
+            }
+            e.Handled = true;
         }
-        e.Handled = true;
+        catch
+        {
+            // Ignorar posiciones inválidas durante el arrastre rápido
+        }
     }
 
     private void OnOverlayPointerEnded(object sender, PointerRoutedEventArgs e)
     {
         if (!_isDraggingFromEmpty) return;
         _isDraggingFromEmpty = false;
-        _arrowOverlay.ReleasePointerCaptures();
+        _dragAnchor = null;
+        try { _arrowOverlay.ReleasePointerCaptures(); } catch { }
     }
 
     private void OnSurfaceKeyDown(object sender, KeyRoutedEventArgs e)
@@ -746,16 +777,49 @@ public sealed class MarkdownSelectionSurface : Grid
 
     private static TextPointer? ResolveNearestTextPointer(RichTextBlock rtb, Point ptInRtb)
     {
-        if (rtb.Blocks.Count == 0 || rtb.ActualWidth <= 0 || rtb.ActualHeight <= 0)
+        if (!rtb.IsLoaded || rtb.Blocks.Count == 0 || rtb.ActualWidth <= 2 || rtb.ActualHeight <= 2)
         {
             return null;
         }
-        if (ptInRtb.Y < 0) return rtb.ContentStart;
-        if (ptInRtb.Y > rtb.ActualHeight) return rtb.ContentEnd;
 
-        double clampedX = Math.Clamp(ptInRtb.X, 1.0, Math.Max(1.0, rtb.ActualWidth - 1.0));
-        double clampedY = Math.Clamp(ptInRtb.Y, 1.0, Math.Max(1.0, rtb.ActualHeight - 1.0));
-        return rtb.GetPositionFromPoint(new Point(clampedX, clampedY));
+        try
+        {
+            if (ptInRtb.Y < 0)
+            {
+                return GetSafeBoundaryPointer(rtb, atStart: true) ?? rtb.GetPositionFromPoint(new Point(1.0, 1.0));
+            }
+            if (ptInRtb.Y > rtb.ActualHeight)
+            {
+                return GetSafeBoundaryPointer(rtb, atStart: false)
+                    ?? rtb.GetPositionFromPoint(new Point(Math.Max(1.0, rtb.ActualWidth - 2.0), Math.Max(1.0, rtb.ActualHeight - 2.0)));
+            }
+
+            double clampedX = Math.Clamp(ptInRtb.X, 1.0, Math.Max(1.0, rtb.ActualWidth - 2.0));
+            double clampedY = Math.Clamp(ptInRtb.Y, 1.0, Math.Max(1.0, rtb.ActualHeight - 2.0));
+            return rtb.GetPositionFromPoint(new Point(clampedX, clampedY));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static TextPointer? GetSafeBoundaryPointer(RichTextBlock rtb, bool atStart)
+    {
+        try
+        {
+            if (rtb.Blocks.Count == 0) return null;
+            Microsoft.UI.Xaml.Documents.Block targetBlock = atStart ? rtb.Blocks[0] : rtb.Blocks[rtb.Blocks.Count - 1];
+            if (targetBlock is Paragraph p)
+            {
+                return atStart ? p.ContentStart : p.ContentEnd;
+            }
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static bool IsPointDirectlyOverTextGlyph(RichTextBlock rtb, Point ptInRtb)
